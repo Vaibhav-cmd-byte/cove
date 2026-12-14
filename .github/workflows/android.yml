@@ -31,8 +31,13 @@ jobs:
             rm -f "$d/ic_launcher_foreground.png"
           done
           npx cap sync android
+          # same version number rule every build, so Android accepts it as an update
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
       - name: Build debug APK
         run: |
+          # one fixed signing key for every build, so updates install over the old app
+          mkdir -p ~/.android && cp android-extra/cove-debug.keystore ~/.android/debug.keystore
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
@@ -46,5 +51,5 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Cove v1.0.${{ github.run_number }}
-          body: Android build of Cove. Download Cove.apk on your phone and open it to install.
+          body: Android build of Cove. Download Cove.apk on your phone and open it to install. Builds from v1.0.5 on share one signing key, so they update over each other. If an older Cove (v1.0.4 or earlier) is installed, uninstall it once first.
           files: Cove.apk

@@ -1,0 +1,148 @@
+// Procedural sound: no audio files, everything is synthesized with Web Audio.
+// Groups: engine (motor), nature (wind, lapping water, hull slaps, wake rush, birds, koel, insects).
+export class Sound {
+  constructor() { this.ctx = null; this.vol = { master: .8, engine: .6, nature: .8 }; }
+
+  start() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    let C;
+    try { C = this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
+    const comp = C.createDynamicsCompressor();
+    this.master = C.createGain(); this.master.connect(comp).connect(C.destination);
+    this.eng = C.createGain(); this.nat = C.createGain();
+    this.eng.connect(this.master); this.nat.connect(this.master);
+
+    // noise buffers: white and brown (deep rumble for wind)
+    const len = C.sampleRate * 4;
+    this.white = C.createBuffer(1, len, C.sampleRate);
+    const brown = C.createBuffer(1, len, C.sampleRate);
+    const w = this.white.getChannelData(0), b = brown.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + .02 * r) / 1.02; b[i] = last * 3.5; }
+    const loop = buf => { const s = C.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * 3); return s; };
+    const filt = (type, f, q = .7) => { const x = C.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
+    const gain = v => { const g = C.createGain(); g.gain.value = v; return g; };
+
+    // wind
+    this.windF = filt('lowpass', 450); this.windG = gain(0);
+    loop(brown).connect(this.windF).connect(this.windG).connect(this.nat);
+    // constant soft lapping bed
+    this.lapF = filt('bandpass', 520, .6); this.lapG = gain(0);
+    loop(this.white).connect(this.lapF).connect(this.lapG).connect(this.nat);
+    // rushing water along the hull at speed
+    this.rushF = filt('highpass', 1300); this.rushG = gain(0);
+    loop(this.white).connect(this.rushF).connect(this.rushG).connect(this.nat);
+    // insects: narrow band noise, amplitude-modulated
+    const insG = gain(.010);
+    loop(this.white).connect(filt('bandpass', 5200, 7)).connect(insG).connect(this.nat);
+    const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.008);
+    lfo.connect(lfoG).connect(insG.gain); lfo.start();
+
+    // outboard motor: two detuned saws + sub square, soft clipped
+    this.o1 = C.createOscillator(); this.o1.type = 'sawtooth';
+    this.o2 = C.createOscillator(); this.o2.type = 'sawtooth'; this.o2.detune.value = 9;
+    this.o3 = C.createOscillator(); this.o3.type = 'square';
+    const mix = gain(.35), sub = gain(.25);
+    this.o1.connect(mix); this.o2.connect(mix); this.o3.connect(sub); sub.connect(mix);
+    const shaper = C.createWaveShaper(); const curve = new Float32Array(512);
+    for (let i = 0; i < 512; i++) { const x = i / 255.5 - 1; curve[i] = Math.tanh(x * 2.2); }
+    shaper.curve = curve;
+    this.engF = filt('lowpass', 400, 1.2); this.engG = gain(0);
+    mix.connect(shaper).connect(this.engF).connect(this.engG).connect(this.eng);
+    [this.o1, this.o2, this.o3].forEach(o => o.start());
+
+    const now = C.currentTime;
+    this.nextLap = now + .5; this.nextBird = now + 2; this.nextKoel = now + 10; this.nextSlap = now + 1;
+    this.rpm = .2;
+    this.setVol();
+  }
+
+  setVol() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.vol.master, t, .05);
+    this.eng.gain.setTargetAtTime(this.vol.engine, t, .05);
+    this.nat.gain.setTargetAtTime(this.vol.nature, t, .05);
+  }
+  suspend() { if (this.ctx) this.ctx.suspend(); }
+  resume() { if (this.ctx) this.ctx.resume(); }
+
+  // short filtered noise hit: water lap, splash, slap
+  burst(type, f, q, dur, vol, pan = 0, at = 0) {
+    const C = this.ctx, t = C.currentTime + at;
+    const s = C.createBufferSource(); s.buffer = this.white;
+    const fl = C.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+    const g = C.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(.03, dur * .3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const p = C.createStereoPanner ? C.createStereoPanner() : null;
+    s.connect(fl).connect(g);
+    if (p) { p.pan.value = pan; g.connect(p).connect(this.nat); } else g.connect(this.nat);
+    s.start(t, Math.random() * 3); s.stop(t + dur + .05);
+  }
+
+  tone(f0, f1, start, dur, vol, pan, lp = 8000) {
+    const C = this.ctx;
+    const o = C.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + dur * .9);
+    const g = C.createGain(); g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(vol, start + Math.min(.02, dur * .25));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    const fl = C.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp;
+    o.connect(fl).connect(g);
+    if (C.createStereoPanner) { const p = C.createStereoPanner(); p.pan.value = pan; g.connect(p).connect(this.nat); } else g.connect(this.nat);
+    o.start(start); o.stop(start + dur + .05);
+  }
+
+  birdSong() {
+    const C = this.ctx, now = C.currentTime + .05, pan = Math.random() * 1.6 - .8;
+    const n = 2 + (Math.random() * 6 | 0), base = 2400 + Math.random() * 2600, far = .012 + Math.random() * .022;
+    let t = now;
+    for (let i = 0; i < n; i++) {
+      const d = .05 + Math.random() * .09, up = Math.random() < .5;
+      this.tone(base * (up ? .8 : 1.2), base * (up ? 1.25 : .75) * (.9 + Math.random() * .2), t, d, far, pan, 6500);
+      t += d + .03 + Math.random() * .08;
+    }
+  }
+
+  // Asian koel: rising two-part "ku-oo" call, repeated with rising pitch
+  koel() {
+    const C = this.ctx, now = C.currentTime + .05, pan = Math.random() * 1.4 - .7, reps = 3 + (Math.random() * 3 | 0);
+    for (let k = 0; k < reps; k++) {
+      const t = now + k * .78, f = 560 + k * 55;
+      this.tone(f * .92, f, t, .16, .028, pan, 2600);
+      this.tone(f, f * 1.42, t + .17, .36, .034, pan, 2600);
+    }
+  }
+
+  // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
+  update(speed, thr, waveMotion) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const C = this.ctx, t = C.currentTime, sf = Math.min(speed / 14, 1);
+    this.windG.gain.setTargetAtTime(.05 + .035 * Math.sin(t * .13) + .02 * Math.sin(t * .37 + 1) + sf * .05, t, .3);
+    this.windF.frequency.setTargetAtTime(330 + 220 * (.5 + .5 * Math.sin(t * .21)) + sf * 500, t, .3);
+    this.lapG.gain.setTargetAtTime(.012 + .012 * (.5 + .5 * Math.sin(t * 1.9)) * (1 - sf * .5), t, .1);
+    this.rushG.gain.setTargetAtTime(sf * sf * .09, t, .1);
+    this.rushF.frequency.setTargetAtTime(1100 + sf * 900, t, .1);
+
+    const target = .18 + Math.abs(thr) * .82;
+    this.rpm += (target - this.rpm) * .05;
+    const f = 28 + this.rpm * 52 + speed * 1.1;
+    this.o1.frequency.setTargetAtTime(f, t, .05); this.o2.frequency.setTargetAtTime(f, t, .05); this.o3.frequency.setTargetAtTime(f / 2, t, .05);
+    this.engF.frequency.setTargetAtTime(260 + this.rpm * 1100, t, .05);
+    this.engG.gain.setTargetAtTime(.06 + this.rpm * .1, t, .05);
+
+    if (t > this.nextLap) {
+      this.burst('bandpass', 300 + Math.random() * 650, 1.1, .22 + Math.random() * .35, .02 + Math.random() * .045 * (1 - sf * .6), Math.random() * 1.6 - .8);
+      this.nextLap = t + .3 + Math.random() * (1.1 - waveMotion * .4);
+    }
+    if (speed > 2.5 && t > this.nextSlap) {
+      const v = .05 + sf * .16;
+      this.burst('lowpass', 180 + Math.random() * 120, .8, .16, v, 0);
+      this.burst('bandpass', 900 + Math.random() * 900, .9, .12, v * .45, Math.random() * .6 - .3, .01);
+      this.nextSlap = t + .25 + Math.random() * (1.4 - sf);
+    }
+    if (t > this.nextBird) { this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
+    if (t > this.nextKoel) { this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
+  }
+}

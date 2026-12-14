@@ -1,0 +1,6 @@
+{
+  "appId": "com.vaibhav.cove",
+  "appName": "Cove",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0b2a2b" }
+}

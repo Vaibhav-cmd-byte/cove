@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cove</title>
+<meta name="claude:search" content="Cove is a playable 3D boat game in the browser: drive a small motorboat around a hazy lake cove with islands, forests, birds and drifting clouds. Realistic water with reflections, refraction, caustics, foam and a live wake, plus procedural water, wind, bird and engine sounds. Graphics settings run from Low to Ultra and it installs on Android as an app.">
+<meta name="theme-color" content="#0b2a2b">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f2f6f5;--dim:rgba(242,246,245,.72);--glass:rgba(10,24,26,.5);--acc:#5fe0c8;--deep:#0b2a2b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#9fb3b8;color:var(--ink);font:15px/1.45 "Red Hat Text",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+canvas{display:block;touch-action:none;position:fixed;inset:0;width:100%;height:100%}
+button{font:500 13px "Red Hat Text",sans-serif;color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#hud{position:fixed;left:0;top:0;pointer-events:none;padding:max(14px,env(safe-area-inset-top)) 16px 0 max(16px,env(safe-area-inset-left))}
+#hud h1{font:800 20px/1.05 "Red Hat Display",sans-serif;margin:0;text-shadow:0 1px 12px rgba(0,0,0,.35)}
+#hud p{margin:4px 0 0;color:var(--dim);font-size:13px;text-shadow:0 1px 8px rgba(0,0,0,.4)}
+#fps{margin-top:6px;font-size:12px;color:var(--acc)}
+#spd{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));text-align:right;pointer-events:none}
+#spd b{display:block;font:800 52px/1 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(0,0,0,.35)}
+#spd span{font-size:13px;color:var(--dim)}
+#btns{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:flex;gap:8px}
+#btns button,#inst{background:var(--glass);border:1px solid rgba(255,255,255,.18);border-radius:999px;min-height:44px;padding:0 16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#stick{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(10,24,26,.18);pointer-events:none;display:none;transform:translate(-50%,-50%)}
+#knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
+</style>
+<div id="hud"><h1>Cove</h1><p id="hint">Drive the cove. Land is off-limits.</p><div id="fps" hidden></div></div>
+<div id="btns"><button id="full" type="button">Fullscreen</button><button id="set" type="button">Settings</button></div>
+<div id="spd"><b id="kn">0</b><span>knots</span></div>
+<div id="stick"><div id="knob"></div></div>
+
+<style>
+#panel{position:fixed;inset:0;z-index:6;display:flex;justify-content:flex-end;background:rgba(4,14,15,.35)}
+#panel[hidden]{display:none}
+#sheet{width:min(420px,100%);height:100%;overflow-y:auto;background:rgba(9,30,31,.94);padding:max(16px,env(safe-area-inset-top)) 18px 28px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#sheet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+#sheet h2{font:800 26px/1.05 "Red Hat Display",sans-serif;margin:0}
+#close{background:none;border:1px solid rgba(255,255,255,.25);border-radius:999px;min-height:44px;padding:0 16px}
+#sheet h3{font:800 15px "Red Hat Display",sans-serif;color:var(--acc);margin:22px 0 6px}
+.row{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08);display:grid;gap:8px}
+.row>span,.row label{font-size:15px;display:flex;justify-content:space-between}
+.row b{font-weight:500;color:var(--dim)}
+.seg{display:flex;background:rgba(255,255,255,.07);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;min-height:40px;border:0;border-radius:9px;background:none;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--deep);font-weight:800}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.note{color:var(--dim);font-size:13px;margin:14px 0 0}
+</style>
+<div id="panel" hidden><div id="sheet">
+  <header><h2>Settings</h2><button id="close" type="button">Done</button></header>
+  <div id="rows"></div>
+  <p class="note">Lower presets drop refraction, shadows and trees first. If the game stutters on your phone, try Medium or Low.</p>
+</div></div>
+
+<style>
+#start{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 30%,rgba(20,60,62,.35),rgba(6,18,20,.8));z-index:5;padding:24px}
+#card{max-width:440px;text-align:center}
+#card h2{font:800 clamp(40px,9vw,56px)/1.05 "Red Hat Display",sans-serif;margin:0 0 10px}
+#card p{color:var(--dim);margin:0 0 20px;font-size:16px}
+#go{font:800 17px "Red Hat Display",sans-serif;color:var(--deep);background:var(--acc);border:0;border-radius:999px;min-height:52px;padding:0 30px}
+#go:disabled{opacity:.55;cursor:wait}
+#inst{margin-left:8px;min-height:52px!important}
+#keys{margin-top:18px;font-size:13px;color:var(--dim)}
+#err{position:fixed;left:12px;right:12px;bottom:12px;color:#ffd0c8;font-size:12px;white-space:pre-wrap;z-index:9;pointer-events:none}
+</style>
+<div id="start"><div id="card">
+  <h2>Cove</h2>
+  <p>A hazy lake, five islands and one boat. Cruise, carve wakes, and listen to the water, wind and birds. Headphones help.</p>
+  <button id="go" type="button" disabled>Loading 3D engine…</button><button id="inst" type="button" hidden>Install app</button>
+  <div id="keys">Phone: hold the left side to steer and throttle, drag the right side to look.<br>Keyboard: W A S D or arrows, Shift to boost, drag the mouse to look.</div>
+</div></div>
+<div id="err"></div>
+
+<script>
+addEventListener('error',e=>{document.getElementById('err').textContent='Error: '+(e.message||e)});
+addEventListener('unhandledrejection',e=>{document.getElementById('err').textContent='Error: '+(e.reason&&e.reason.message||e.reason)});
+</script>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/"}}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

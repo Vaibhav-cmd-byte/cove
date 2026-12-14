@@ -1,7 +1,7 @@
 // Procedural sound: no audio files, everything is synthesized with Web Audio.
 // Groups: engine (motor), nature (wind, lapping water, hull slaps, wake rush, birds, koel, insects).
 export class Sound {
-  constructor() { this.ctx = null; this.vol = { master: .8, engine: .5, nature: .8, music: .35 }; }
+  constructor() { this.ctx = null; this.vol = { master: .8, engine: .15, nature: .8, music: .35 }; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -44,17 +44,14 @@ export class Sound {
     const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.008);
     lfo.connect(lfoG).connect(insG.gain); lfo.start();
 
-    // outboard motor: two detuned saws + sub square, soft clipped
-    this.o1 = C.createOscillator(); this.o1.type = 'sawtooth';
-    this.o2 = C.createOscillator(); this.o2.type = 'sawtooth'; this.o2.detune.value = 9;
-    this.o3 = C.createOscillator(); this.o3.type = 'square';
-    const mix = gain(.35), sub = gain(.25);
-    this.o1.connect(mix); this.o2.connect(mix); this.o3.connect(sub); sub.connect(mix);
-    const shaper = C.createWaveShaper(); const curve = new Float32Array(512);
-    for (let i = 0; i < 512; i++) { const x = i / 255.5 - 1; curve[i] = Math.tanh(x * 2.2); }
-    shaper.curve = curve;
-    this.engF = filt('lowpass', 400, 1.2); this.engG = gain(0);
-    mix.connect(shaper).connect(this.engF).connect(this.engG).connect(this.eng);
+    // soft electric-style hum: sines and a triangle, heavily low-passed, no distortion
+    this.o1 = C.createOscillator(); this.o1.type = 'sine';
+    this.o2 = C.createOscillator(); this.o2.type = 'triangle'; this.o2.detune.value = 6;
+    this.o3 = C.createOscillator(); this.o3.type = 'sine';
+    const mix = gain(.5), hi = gain(.12), sub = gain(.5);
+    this.o1.connect(mix); this.o2.connect(hi).connect(mix); this.o3.connect(sub).connect(mix);
+    this.engF = filt('lowpass', 220, .5); this.engG = gain(0);
+    mix.connect(this.engF).connect(this.engG).connect(this.eng);
     [this.o1, this.o2, this.o3].forEach(o => o.start());
 
     const now = C.currentTime;
@@ -157,10 +154,10 @@ export class Sound {
 
     const target = .18 + Math.abs(thr) * .82;
     this.rpm += (target - this.rpm) * .05;
-    const f = 28 + this.rpm * 52 + speed * 1.1;
-    this.o1.frequency.setTargetAtTime(f, t, .05); this.o2.frequency.setTargetAtTime(f, t, .05); this.o3.frequency.setTargetAtTime(f / 2, t, .05);
-    this.engF.frequency.setTargetAtTime(260 + this.rpm * 1100, t, .05);
-    this.engG.gain.setTargetAtTime(.06 + this.rpm * .1, t, .05);
+    const f = 55 + this.rpm * 35 + speed * .6;
+    this.o1.frequency.setTargetAtTime(f, t, .2); this.o2.frequency.setTargetAtTime(f * 2, t, .2); this.o3.frequency.setTargetAtTime(f / 2, t, .2);
+    this.engF.frequency.setTargetAtTime(180 + this.rpm * 320, t, .2);
+    this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25);
 
     if (t > this.nextLap) {
       this.burst('bandpass', 300 + Math.random() * 650, 1.1, .22 + Math.random() * .35, .02 + Math.random() * .045 * (1 - sf * .6), Math.random() * 1.6 - .8);

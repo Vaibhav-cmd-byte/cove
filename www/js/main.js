@@ -6,7 +6,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -19,8 +18,9 @@ const PRESETS = {
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .5, nature: .8, music: .35, mood: 'golden', cruise: 0 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
+if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
 const save = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
 
 // ================= noise + terrain =================
@@ -269,7 +269,7 @@ const simMat = new THREE.ShaderMaterial({
   float e=(qf*qf)/(5.8*5.8)+(qs*qs)/(1.6*1.6);float sp=clamp(uSpeed/14.,0.,1.);
   if(e<1.)nx=mix(nx,-.1-.35*sp,.25);
   f=mix(f,n.b*.25,.18)*.992;
-  if(qf<-5.6&&qf>-8.5&&abs(qs)<.6+(-5.6-qf)*.35)f+=sp*.12+.004*step(.05,sp);
+  if(qf<-5.6&&qf>-8.5&&abs(qs)<.6+(-5.6-qf)*.35)f+=sp*.05+.002*step(.05,sp);
   f+=smoothstep(1.8,1.,e)*smoothstep(.6,1.,e)*sp*.05;
   f+=smoothstep(.12,.35,abs(nx))*.015;
   if(dep<1.2)f+=abs(nx)*.4;
@@ -344,7 +344,7 @@ const wMat = new THREE.ShaderMaterial({
 #endif
   float n1=vn(vW.xz*.7+uTime*.15),n2=vn(vW.xz*2.1-uTime*.2);
   float shore=smoothstep(1.3,.05,vD)*smoothstep(.35,.8,n1*.55+n2*.25+.35*sin(vD*7.-uTime*1.7));
-  float wake=foamW*smoothstep(.25,.65,n2*.7+foamW*.6);
+  float wake=foamW*smoothstep(.3,.75,n2*.75+foamW*.5)*.8;
   float foam=clamp(shore+wake,0.,1.)*smoothstep(-.3,.05,vD);
   vec3 fc=vec3(.9,.95,.94)*(.6+.5*max(uSun.y,0.));
   col=mix(col,fc,foam);alpha=mix(alpha,1.,foam);
@@ -369,44 +369,55 @@ new GLTFLoader().load('models/fishing_boat.glb', g => {
   boat.add(g.scene);
 }, undefined, () => { $('err').textContent = 'The boat model could not load.'; });
 
-// ---- fisherman on the aft deck (rigged FBX, its own textures) ----
-const crew = new THREE.Group(); crew.position.set(.55, 1.14, -.2); boat.add(crew);
-let mixer = null;
+// ---- a chill angler: sits on the hatch facing the wake, rod over the stern ----
+const crew = new THREE.Group(); crew.position.set(0, 1.42, -1.25); crew.rotation.y = Math.PI; boat.add(crew);
+const angler = {};
 {
-  const tl = new THREE.TextureLoader(), TEX = {};
-  for (const n of ['Skin', 'Cloth', 'Asset']) { const t = tl.load('models/fisherman/texture/' + n + '.png'); t.colorSpace = THREE.SRGBColorSpace; TEX[n] = t; }
-  const fl = new FBXLoader(); fl.setResourcePath('models/fisherman/texture/');
-  fl.load('models/fisherman/Npc.fbx', obj => {
-    const sizeParts = [], allParts = [];
-    obj.traverse(o => {
-      if (!o.isMesh) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      if (/^cs_/i.test(o.name) || mats.some(m => /^cs_/i.test(m.name || ''))) { o.visible = false; return; }
-      o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
-      const nm = mats.map(m => {
-        const n = m.name || '';
-        if (/outline/i.test(n)) return new THREE.MeshBasicMaterial({ color: 0x15110f, side: THREE.BackSide });
-        const key = ['Skin', 'Cloth', 'Asset'].find(k => n.startsWith(k));
-        return new THREE.MeshStandardMaterial({ map: key ? TEX[key] : null, color: key ? 0xffffff : /hair/i.test(n) ? 0x3a2a20 : /eye/i.test(n) ? 0x101010 : (m.color || 0xcccccc), roughness: .8 });
-      });
-      o.material = Array.isArray(o.material) ? nm : nm[0];
-      allParts.push(o); if (!/rod|bag/i.test(o.name)) sizeParts.push(o);
-    });
-    obj.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    for (const o of (sizeParts.length ? sizeParts : allParts)) box.expandByObject(o);
-    const h = box.max.y - box.min.y;
-    if (h > 0 && isFinite(h)) {
-      const s = 1.72 / h; obj.scale.multiplyScalar(s);
-      obj.position.set(-(box.min.x + box.max.x) / 2 * s, -box.min.y * s, -(box.min.z + box.max.z) / 2 * s);
-    }
-    const clips = obj.animations || [];
-    const clip = clips.find(c => /rigAction$/.test(c.name)) || clips.sort((a, b) => b.tracks.length - a.tracks.length)[0];
-    if (clip) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(clip).play(); }
-    crew.add(obj);
-  }, undefined, () => { $('err').textContent = 'The fisherman model could not load.'; });
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .85 });
+  const skin = M(0xc68b66), shirt = M(0xe9e2d2), shorts = M(0x3b5068), straw = M(0xd8b46a), band = M(0x9c4a3a), dark = M(0x222428);
+  const Y = new THREE.Vector3(0, 1, 0);
+  const limb = (parent, a, b, r, m) => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+    const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(.01, L - 2 * r), 4, 8), m);
+    o.position.copy(A).add(B).multiplyScalar(.5); o.quaternion.setFromUnitVectors(Y, d.normalize()); o.castShadow = true; parent.add(o); return o;
+  };
+  const body = new THREE.Group(); body.rotation.x = -.12; crew.add(body); angler.body = body;
+  limb(body, [0, .12, 0], [0, .52, -.02], .18, shirt);
+  for (const s of [-1, 1]) {                                  // legs: thighs forward, shins hanging
+    limb(crew, [s * .1, .06, .02], [s * .11, .07, .4], .085, shorts);
+    limb(crew, [s * .11, .06, .42], [s * .12, -.34, .47], .065, skin);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(.1, .06, .2), dark); foot.position.set(s * .12, -.38, .52); crew.add(foot);
+    limb(body, [s * .2, .55, -.02], [s * .14, .36, .2], .055, shirt);   // upper arm
+    limb(body, [s * .14, .36, .2], [s * .03, .4, .36], .05, skin);     // forearm to the rod grip
+  }
+  const head = new THREE.Group(); head.position.set(0, .8, -.03); body.add(head); angler.head = head;
+  const h = new THREE.Mesh(new THREE.SphereGeometry(.13, 16, 12), skin); h.castShadow = true; head.add(h);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(.32, .34, .02, 20), straw); brim.position.y = .08; brim.rotation.x = .08; head.add(brim);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(.13, .15, .13, 16), straw); crown.position.y = .15; head.add(crown);
+  const rib = new THREE.Mesh(new THREE.CylinderGeometry(.152, .152, .035, 16), band); rib.position.y = .11; head.add(rib);
+  brim.castShadow = crown.castShadow = true;
+  // rod + line
+  const rod = new THREE.Group(); rod.position.set(0, .4, .36); body.add(rod); angler.rod = rod;
+  limb(rod, [0, -.15, -.25], [0, 1.75, 4.1], .014, dark);
+  const reel = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, .05, 10), M(0x8a8f96)); reel.rotation.z = Math.PI / 2; reel.position.set(.05, -.02, .05); rod.add(reel);
+  angler.tip = new THREE.Vector3(0, 1.75, 4.1);
+  const lg = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 16 }, () => new THREE.Vector3()));
+  angler.line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf4efe6, transparent: true, opacity: .55 })); crew.add(angler.line);
+  angler.bob = new THREE.Mesh(new THREE.SphereGeometry(.06, 10, 8), M(0xe4572e)); crew.add(angler.bob);
 }
-let prevVf = 0, lurch = 0;
+const _tip = new THREE.Vector3(), _end = new THREE.Vector3();
+function updateAngler(t) {
+  angler.body.scale.y = 1 + Math.sin(t * 1.6) * .012;                       // breathing
+  angler.head.rotation.y = Math.sin(t * .23) * .35 + Math.sin(t * .07) * .2;   // slow look around
+  angler.head.rotation.x = .1 + Math.sin(t * .31) * .05;
+  angler.rod.rotation.x = Math.sin(t * .9) * .025;
+  angler.rod.updateMatrixWorld(); angler.body.updateMatrixWorld();
+  _tip.copy(angler.tip).applyMatrix4(angler.rod.matrixWorld); crew.worldToLocal(_tip);
+  _end.set(.2 * Math.sin(t * .4), -1.42 + Math.sin(t * 1.3) * .03, 8.2);       // float sits on the water behind the stern
+  const pos = angler.line.geometry.attributes.position;
+  for (let i = 0; i < 16; i++) { const u = i / 15; pos.setXYZ(i, _tip.x + (_end.x - _tip.x) * u, _tip.y + (_end.y - _tip.y) * u - Math.sin(u * Math.PI) * .45, _tip.z + (_end.z - _tip.z) * u); }
+  pos.needsUpdate = true; angler.bob.position.copy(_end);
+}
 
 // spray
 const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float32Array(SPN * 3), spLife = new Float32Array(SPN);
@@ -461,9 +472,9 @@ function apply() {
   for (const b of birds) b.g.visible = S.preset !== 'low';
   motes.visible = S.preset !== 'low';
   if (builtMood !== S.mood) setMood(S.mood);
-  $('cruise').setAttribute('aria-pressed', !!S.cruise);
+  $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
-  sound.vol.master = S.master; sound.vol.engine = S.engine; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
+  sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
   save();
 }
 addEventListener('resize', apply);
@@ -516,6 +527,7 @@ $('set').onclick = () => { renderUI(); $('panel').hidden = false; };
 $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
+$('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
 fsBtn.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
@@ -592,11 +604,8 @@ function step(dt, t) {
   const k = Math.min(1, dt * 2.2); st.y += (ty - st.y) * k; st.pitch += (tp - st.pitch) * k; st.roll += (tr - st.roll) * k;
   boat.position.set(st.x, st.y, st.z); boat.rotation.set(st.pitch, st.hd, st.roll, 'YXZ');
   boatU.set(st.x, st.z, nfx, nfz);
-  // fisherman: stays roughly upright and sways with the swell and throttle
-  if (mixer) mixer.update(dt);
-  const acc = (vf - prevVf) / Math.max(dt, 1e-3); prevVf = vf;
-  lurch += (Math.max(-.12, Math.min(.12, -acc * .03)) - lurch) * Math.min(1, dt * 3);
-  crew.rotation.set(-st.pitch * .5 + lurch, Math.sin(t * .4) * .08, -st.roll * .6);
+  // angler: calm idle (breathing, looking around, rod bob)
+  updateAngler(t);
   // spray
   if (sp > 3) {
     const n = Math.min(6, (sp - 3) * 1.1) | 0;

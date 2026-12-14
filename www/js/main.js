@@ -79,10 +79,11 @@ const skyMat = new THREE.ShaderMaterial({
    cov=smoothstep(.48,.8,cl)*smoothstep(0.,.14,y);float sh=smoothstep(.5,.9,fb(cp+vec2(.12,.08)));
    vec3 cc=mix(vec3(1.02,1.0,.98),vec3(.52,.58,.65),sh*.85)+uSunCol*pow(mu,8.)*.7;
    c=mix(c,cc*.85*mix(vec3(1.),uHor*1.25,.55)*mix(1.,.1,uNight),cov*.92);}
-  if(uNight>.01&&y>0.){vec3 cell=floor(d*260.);float h=hs3(cell);float star=step(.9965,h)*smoothstep(0.,.12,y);
+  if(uNight>.01&&y>0.){vec3 q=d*420.;vec3 cell=floor(q);float h=hs3(cell);vec3 off=vec3(hs3(cell+1.7),hs3(cell+5.3),hs3(cell+9.1))*.6+.2;
+   float star=step(.985,h)*smoothstep(.22,0.,length(fract(q)-off))*smoothstep(0.,.12,y);
    float tw=.6+.4*sin(uTime*(1.5+h*4.)+h*60.);vec3 bn=normalize(vec3(.35,.62,.7));float band=exp(-pow(dot(d,bn)*4.5,2.));
    float mw=band*(.35+.65*fb(d.xz/(y+.35)*2.5+3.))*smoothstep(0.,.3,y);
-   c+=uNight*(1.-cov)*(vec3(1.,.95,.88)*star*tw*(1.5+h*5.)+vec3(.30,.33,.55)*mw*.22);}
+   c+=uNight*(1.-cov)*(vec3(1.,.95,.88)*star*tw*(1.2+(h-.985)*120.)+vec3(.30,.33,.55)*mw*.22);}
   c+=mix(uSunCol*30.,vec3(5.,5.2,5.6),uNight)*smoothstep(mix(.9993,.99955,uNight),mix(.9997,.9998,uNight),mu)*(1.-cov);
   c+=uNight*vec3(.25,.3,.45)*pow(mu,180.)*1.5;
   gl_FragColor=vec4(c,1.);}`
@@ -97,10 +98,10 @@ const hemi = new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35); scene.add(hemi)
 
 // ---- moods: the light, haze and how calm the water is ----
 const MOODS = {
-  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .12 },
-  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .13 },
-  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .12 },
-  night:  { sun: [-.35, .42, -.84], sunc: [.32, .40, .58], hor: [.035, .045, .075], zen: [.004, .008, .026], li: .55, hemi: .06, exp: 1.35, calm: .5, fog: .002, glow: .95, night: 1, bio: 1, lan: 7, mcol: [.7, 1, .35], msz: .2 },
+  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
+  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .26 },
+  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
+  night:  { sun: [-.35, .42, -.84], sunc: [.32, .40, .58], hor: [.035, .045, .075], zen: [.004, .008, .026], li: .55, hemi: .06, exp: 1.35, calm: .5, fog: .002, glow: .95, night: 1, bio: 1, lan: 7, mcol: [.7, 1, .35], msz: .4 },
 };
 let curP = null, moodTr = null;
 const lerpP = (a, b, e) => { const o = {}; for (const k in b) o[k] = Array.isArray(b[k]) ? b[k].map((v, i) => a[k][i] + (v - a[k][i]) * e) : a[k] + (b[k] - a[k]) * e; return o; };
@@ -115,18 +116,18 @@ function applyP(P) {
   nightU.value = P.night; bioU.value = P.bio;
   lantern.light.intensity = P.lan; lantern.glass.material.emissiveIntensity = .2 + P.lan * .6;
   lotusMat.emissive.setRGB(.25 + P.night * .6, .06 + P.night * .1, .12 + P.night * .3);
-  if (bloom) bloom.strength = .3 + P.night * .45;
+  if (bloom) bloom.strength = .3 + P.night * .15;
   sound.night = P.night;
 }
 function setMood(m, instant) {
   const to = MOODS[m] || MOODS.golden;
   if (instant || !curP) { applyP(lerpP(to, to, 1)); regenEnv(); moodTr = null; }
-  else moodTr = { from: curP, to, t: 0, dur: 6, env: 0 };
+  else moodTr = { from: curP, to, t0: performance.now(), dur: 6, env: 0 };
   builtMood = m;
 }
 function moodStep(dt) {
   if (!moodTr) return;
-  moodTr.t += dt; const k = Math.min(1, moodTr.t / moodTr.dur), e = k * k * (3 - 2 * k);
+  const k = Math.min(1, (performance.now() - moodTr.t0) / 1000 / moodTr.dur), e = k * k * (3 - 2 * k); moodTr.t = k;
   applyP(lerpP(moodTr.from, moodTr.to, e));
   if (k - moodTr.env > .2 || k === 1) { regenEnv(); moodTr.env = k; }
   if (k === 1) moodTr = null;
@@ -248,11 +249,15 @@ const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: .6
   pads.receiveShadow = true;
   for (const [m, n] of [[pads, np], [lotus, nl]]) { m.userData.full = n; m.count = n; scene.add(m); forest.push(m); }
 }
+// soft round glow sprite for points (motes, fireflies, spray)
+const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 // floating warm motes of light around the camera (pollen / fireflies)
 const MN = 160, mPos = new Float32Array(MN * 3), mSeed = new Float32Array(MN);
 for (let i = 0; i < MN; i++) { mPos[i * 3] = (Math.random() - .5) * 60; mPos[i * 3 + 1] = .5 + Math.random() * 8; mPos[i * 3 + 2] = (Math.random() - .5) * 60; mSeed[i] = Math.random() * 100; }
 const mGeo = new THREE.BufferGeometry(); mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
-const motes = new THREE.Points(mGeo, new THREE.PointsMaterial({ color: 0xffd9a0, size: .12, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
+const motes = new THREE.Points(mGeo, new THREE.PointsMaterial({ map: dotTex, color: 0xffd9a0, size: .12, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
 motes.frustumCulled = false; scene.add(motes);
 
 // ================= birds =================
@@ -354,7 +359,7 @@ const wMat = new THREE.ShaderMaterial({
   vec3 skyR=mix(uFog,uZen,pow(clamp(R.y,0.,1.),.5));
   vec3 refl=skyR;
   if(uReflOn>.5){vec4 mc=uMVP*vec4(vW.x,0.,vW.z,1.);vec2 ruv=clamp(mc.xy/mc.w*.5+.5+N.xz*.05,.002,.998);refl=texture2D(uRefl,ruv).rgb;}
-  float rs=max(dot(R,uSun),0.);vec3 spec=uSunCol*(pow(rs,700.)*80.+pow(rs,90.)*.9);
+  float rs=max(dot(R,uSun),0.);vec3 spec=uSunCol*(pow(rs,700.)*mix(80.,6.,uBio)+pow(rs,90.)*mix(.9,.12,uBio));
   float dd=max(vD,0.);
   vec3 col;float alpha;
 #ifdef REFR
@@ -363,11 +368,13 @@ const wMat = new THREE.ShaderMaterial({
   vec3 tr=exp(-vec3(.42,.11,.095)*dd*1.1);
   vec3 scat=mix(vec3(.04,.25,.22),vec3(.005,.045,.05),1.-exp(-dd*.15))*(1.-exp(-dd*.35))*(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;
   scat+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
+  scat*=1.-uBio*.55;
   col=(under*tr+scat)*(1.-fres)+refl*fres+spec;alpha=1.;
 #else
   vec3 body=mix(vec3(.05,.30,.26),vec3(.004,.04,.045),1.-exp(-dd*.2));
   body*=(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;body+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
   float a=1.-exp(-dd*.5);
+  body*=1.-uBio*.55;
   col=body*a*(1.-fres)+refl*fres+spec;alpha=a*(1.-fres)+fres;
 #endif
   float n1=vn(vW.xz*.7+uTime*.15),n2=vn(vW.xz*2.1-uTime*.2);
@@ -395,7 +402,7 @@ function waveH(x, z, t) {
 // ================= boat (fishing trawler, 12 m, bow along +Z, waterline at y=0) =================
 const BL = 6, BW = 1.75; // half length, half beam in metres
 const boat = new THREE.Group(); scene.add(boat);
-new GLTFLoader().load('models/fishing_boat.glb', g => {
+new GLTFLoader().load(new URL('../models/fishing_boat.glb', import.meta.url).href, g => {
   g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.vertexColors = true; o.material.needsUpdate = true; } });
   boat.add(g.scene);
 }, undefined, () => { $('err').textContent = 'The boat model could not load.'; });
@@ -461,7 +468,7 @@ function updateAngler(t) {
 // spray
 const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float32Array(SPN * 3), spLife = new Float32Array(SPN);
 const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
-const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xeef6f5, size: .16, transparent: true, opacity: .75, depthWrite: false }));
+const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ map: dotTex, color: 0xeef6f5, size: .22, transparent: true, opacity: .75, depthWrite: false }));
 spray.frustumCulled = false; scene.add(spray); let spI = 0;
 
 // ================= post processing =================
@@ -478,7 +485,7 @@ function makeComposer() {
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: S.aa ? 4 : 0 });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), curP ? .3 + curP.night * .45 : .3, .55, .92); composer.addPass(bloom);
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), curP ? .3 + curP.night * .15 : .3, .55, .92); composer.addPass(bloom);
   composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(gradeShader));
   builtAA = S.aa;
 }
@@ -770,3 +777,4 @@ let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('inst').hidden = false; });
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+

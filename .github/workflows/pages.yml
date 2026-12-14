@@ -23,9 +23,18 @@ jobs:
           node-version: 20
       - run: npm install --no-audit --no-fund
       - run: bash scripts/vendor.sh
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # skip quietly (no red X) until Pages is switched on: Settings -> Pages -> Source: GitHub Actions
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then echo "on=1" >> "$GITHUB_OUTPUT"; else echo "::notice::GitHub Pages is not enabled yet, skipping web deploy"; fi
+      - if: steps.check.outputs.on == '1'
+        uses: actions/configure-pages@v5
+      - if: steps.check.outputs.on == '1'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: www
       - id: deploy
+        if: steps.check.outputs.on == '1'
         uses: actions/deploy-pages@v4

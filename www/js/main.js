@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -321,6 +322,45 @@ new GLTFLoader().load('models/fishing_boat.glb', g => {
   boat.add(g.scene);
 }, undefined, () => { $('err').textContent = 'The boat model could not load.'; });
 
+// ---- fisherman on the aft deck (rigged FBX, its own textures) ----
+const crew = new THREE.Group(); crew.position.set(.55, 1.14, -.2); boat.add(crew);
+let mixer = null;
+{
+  const tl = new THREE.TextureLoader(), TEX = {};
+  for (const n of ['Skin', 'Cloth', 'Asset']) { const t = tl.load('models/fisherman/texture/' + n + '.png'); t.colorSpace = THREE.SRGBColorSpace; TEX[n] = t; }
+  const fl = new FBXLoader(); fl.setResourcePath('models/fisherman/texture/');
+  fl.load('models/fisherman/Npc.fbx', obj => {
+    const sizeParts = [], allParts = [];
+    obj.traverse(o => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (/^cs_/i.test(o.name) || mats.some(m => /^cs_/i.test(m.name || ''))) { o.visible = false; return; }
+      o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
+      const nm = mats.map(m => {
+        const n = m.name || '';
+        if (/outline/i.test(n)) return new THREE.MeshBasicMaterial({ color: 0x15110f, side: THREE.BackSide });
+        const key = ['Skin', 'Cloth', 'Asset'].find(k => n.startsWith(k));
+        return new THREE.MeshStandardMaterial({ map: key ? TEX[key] : null, color: key ? 0xffffff : /hair/i.test(n) ? 0x3a2a20 : /eye/i.test(n) ? 0x101010 : (m.color || 0xcccccc), roughness: .8 });
+      });
+      o.material = Array.isArray(o.material) ? nm : nm[0];
+      allParts.push(o); if (!/rod|bag/i.test(o.name)) sizeParts.push(o);
+    });
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const o of (sizeParts.length ? sizeParts : allParts)) box.expandByObject(o);
+    const h = box.max.y - box.min.y;
+    if (h > 0 && isFinite(h)) {
+      const s = 1.72 / h; obj.scale.multiplyScalar(s);
+      obj.position.set(-(box.min.x + box.max.x) / 2 * s, -box.min.y * s, -(box.min.z + box.max.z) / 2 * s);
+    }
+    const clips = obj.animations || [];
+    const clip = clips.find(c => /rigAction$/.test(c.name)) || clips.sort((a, b) => b.tracks.length - a.tracks.length)[0];
+    if (clip) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(clip).play(); }
+    crew.add(obj);
+  }, undefined, () => { $('err').textContent = 'The fisherman model could not load.'; });
+}
+let prevVf = 0, lurch = 0;
+
 // spray
 const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float32Array(SPN * 3), spLife = new Float32Array(SPN);
 const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
@@ -481,6 +521,11 @@ function step(dt, t) {
   const k = Math.min(1, dt * 2.2); st.y += (ty - st.y) * k; st.pitch += (tp - st.pitch) * k; st.roll += (tr - st.roll) * k;
   boat.position.set(st.x, st.y, st.z); boat.rotation.set(st.pitch, st.hd, st.roll, 'YXZ');
   boatU.set(st.x, st.z, nfx, nfz);
+  // fisherman: stays roughly upright and sways with the swell and throttle
+  if (mixer) mixer.update(dt);
+  const acc = (vf - prevVf) / Math.max(dt, 1e-3); prevVf = vf;
+  lurch += (Math.max(-.12, Math.min(.12, -acc * .03)) - lurch) * Math.min(1, dt * 3);
+  crew.rotation.set(-st.pitch * .5 + lurch, Math.sin(t * .4) * .08, -st.roll * .6);
   // spray
   if (sp > 3) {
     const n = Math.min(6, (sp - 3) * 1.1) | 0;

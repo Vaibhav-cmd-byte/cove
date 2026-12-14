@@ -8,15 +8,21 @@ export class Sound {
     let C;
     try { C = this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
     const comp = C.createDynamicsCompressor();
-    this.master = C.createGain(); this.master.connect(comp).connect(C.destination);
+    comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 2.5; comp.attack.value = .03; comp.release.value = .4;
+    const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = .5;
+    const air = C.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 4500; air.gain.value = -6;
+    this.master = C.createGain(); this.master.connect(hp).connect(air).connect(comp).connect(C.destination);
     this.eng = C.createGain(); this.nat = C.createGain();
     this.eng.connect(this.master); this.nat.connect(this.master);
     // chill music bus: soft pads + sparse plucks through a warm echo
     this.mus = C.createGain(); this.mus.connect(this.master);
-    this.musIn = C.createGain(); const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600;
-    const dl = C.createDelay(2); dl.delayTime.value = .48; const fb = C.createGain(); fb.gain.value = .38; const wet = C.createGain(); wet.gain.value = .35;
-    this.musIn.connect(lp); lp.connect(this.mus); lp.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(this.mus);
-    this.chordI = 0; this.nextChord = C.currentTime + .5; this.nextPluck = C.currentTime + 3;
+    this.musIn = C.createGain(); const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = .4;
+    const dl = C.createDelay(2); dl.delayTime.value = .62; const fb = C.createGain(); fb.gain.value = .22; const wet = C.createGain(); wet.gain.value = .2;
+    const fbLp = C.createBiquadFilter(); fbLp.type = 'lowpass'; fbLp.frequency.value = 900;
+    this.plk = C.createGain();
+    this.musIn.connect(lp); lp.connect(this.mus);
+    this.plk.connect(lp); this.plk.connect(dl); dl.connect(fbLp).connect(fb).connect(dl); fbLp.connect(wet).connect(this.mus);
+    this.chordI = 0; this.nextChord = C.currentTime + .3; this.nextPluck = C.currentTime + 6;
 
     // noise buffers: white and brown (deep rumble for wind)
     const len = C.sampleRate * 4;
@@ -33,15 +39,15 @@ export class Sound {
     this.windF = filt('lowpass', 450); this.windG = gain(0);
     loop(brown).connect(this.windF).connect(this.windG).connect(this.nat);
     // constant soft lapping bed
-    this.lapF = filt('bandpass', 520, .6); this.lapG = gain(0);
+    this.lapF = filt('bandpass', 420, .7); this.lapG = gain(0);
     loop(this.white).connect(this.lapF).connect(this.lapG).connect(this.nat);
     // rushing water along the hull at speed
-    this.rushF = filt('highpass', 1300); this.rushG = gain(0);
+    this.rushF = filt('bandpass', 900, .8); this.rushG = gain(0);
     loop(this.white).connect(this.rushF).connect(this.rushG).connect(this.nat);
     // insects: narrow band noise, amplitude-modulated
-    const insG = gain(.010);
+    const insG = gain(.0035);
     loop(this.white).connect(filt('bandpass', 5200, 7)).connect(insG).connect(this.nat);
-    const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.008);
+    const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.003);
     lfo.connect(lfoG).connect(insG.gain); lfo.start();
 
     // soft electric-style hum: sines and a triangle, heavily low-passed, no distortion
@@ -119,26 +125,33 @@ export class Sound {
     }
   }
 
-  note(f, start, dur, vol, type = 'triangle', att = 2.2) {
+  pad(f, start, dur, vol, type) {
     const C = this.ctx, o = C.createOscillator(), g = C.createGain();
-    o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 8;
-    g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(vol, start + att);
-    g.gain.setValueAtTime(vol, start + Math.max(att, dur - 3)); g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(vol, start + 4);
+    g.gain.setValueAtTime(vol, start + dur - 5); g.gain.linearRampToValueAtTime(0, start + dur);
     o.connect(g).connect(this.musIn); o.start(start); o.stop(start + dur + .1);
+  }
+  pluck(f, start, vol) {
+    const C = this.ctx, o = C.createOscillator(), g = C.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(vol, start + .03);
+    g.gain.setTargetAtTime(0, start + .05, .35);
+    o.connect(g).connect(this.plk); o.start(start); o.stop(start + 2.5);
   }
   music(t) {
     if (this.vol.music <= 0) return;
     if (t > this.nextChord) {
-      // Fmaj7 - Em7 - Dm9 - Cmaj7, slow and warm
+      // Fmaj7 - Em7 - Dm9 - Cmaj7: each chord lasts 15 s and overlaps the next by 5 s, so the bed never drops out
       const CH = [[174.6, 220, 261.6, 329.6], [164.8, 196, 246.9, 293.7], [146.8, 174.6, 220, 329.6], [130.8, 164.8, 196, 246.9]];
       const ch = CH[this.chordI++ % 4], st = t + .05;
-      ch.forEach((f, i) => { this.note(f, st + i * .12, 9.5, .022); this.note(f * 2, st + i * .12, 9.5, .006, 'sine'); });
-      this.note(ch[0] / 2, st, 9.5, .03, 'sine');
-      this.nextChord = t + 8;
+      ch.forEach((f, i) => { this.pad(f, st, 15, .012, 'sine'); this.pad(f * 1.0015, st, 15, .006, 'triangle'); });
+      this.pad(ch[0], st, 15, .014, 'sine');
+      this.nextChord = t + 10;
     }
     if (t > this.nextPluck) {
-      if (Math.random() < .6) { const P = [523.3, 587.3, 659.3, 784, 880, 1046.5]; this.note(P[Math.random() * P.length | 0], t + .02, 1.6, .02, 'sine', .01); }
-      this.nextPluck = t + 1.2 + Math.random() * 2.8;
+      if (Math.random() < .45) { const P = [523.3, 587.3, 659.3, 784, 880]; this.pluck(P[Math.random() * P.length | 0], t + .02, .012); }
+      this.nextPluck = t + 3 + Math.random() * 5;
     }
   }
 
@@ -146,11 +159,11 @@ export class Sound {
   update(speed, thr, waveMotion) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const C = this.ctx, t = C.currentTime, sf = Math.min(speed / 14, 1);
-    this.windG.gain.setTargetAtTime(.05 + .035 * Math.sin(t * .13) + .02 * Math.sin(t * .37 + 1) + sf * .05, t, .3);
-    this.windF.frequency.setTargetAtTime(330 + 220 * (.5 + .5 * Math.sin(t * .21)) + sf * 500, t, .3);
-    this.lapG.gain.setTargetAtTime(.012 + .012 * (.5 + .5 * Math.sin(t * 1.9)) * (1 - sf * .5), t, .1);
-    this.rushG.gain.setTargetAtTime(sf * sf * .09, t, .1);
-    this.rushF.frequency.setTargetAtTime(1100 + sf * 900, t, .1);
+    this.windG.gain.setTargetAtTime(.03 + .02 * Math.sin(t * .13) + .012 * Math.sin(t * .37 + 1) + sf * .025, t, .6);
+    this.windF.frequency.setTargetAtTime(300 + 150 * (.5 + .5 * Math.sin(t * .21)) + sf * 200, t, .6);
+    this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5), t, .3);
+    this.rushG.gain.setTargetAtTime(sf * sf * .035, t, .4);
+    this.rushF.frequency.setTargetAtTime(700 + sf * 500, t, .4);
 
     const target = .18 + Math.abs(thr) * .82;
     this.rpm += (target - this.rpm) * .05;
@@ -160,14 +173,13 @@ export class Sound {
     this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25);
 
     if (t > this.nextLap) {
-      this.burst('bandpass', 300 + Math.random() * 650, 1.1, .22 + Math.random() * .35, .02 + Math.random() * .045 * (1 - sf * .6), Math.random() * 1.6 - .8);
-      this.nextLap = t + .3 + Math.random() * (1.1 - waveMotion * .4);
+      this.burst('bandpass', 280 + Math.random() * 420, 1.2, .35 + Math.random() * .45, .012 + Math.random() * .022 * (1 - sf * .6), Math.random() * 1.4 - .7);
+      this.nextLap = t + .7 + Math.random() * 1.8;
     }
-    if (speed > 2.5 && t > this.nextSlap) {
-      const v = .05 + sf * .16;
-      this.burst('lowpass', 180 + Math.random() * 120, .8, .16, v, 0);
-      this.burst('bandpass', 900 + Math.random() * 900, .9, .12, v * .45, Math.random() * .6 - .3, .01);
-      this.nextSlap = t + .25 + Math.random() * (1.4 - sf);
+    if (speed > 5 && t > this.nextSlap) {          // soft splash against the hull, not a thump
+      const v = .012 + sf * .03;
+      this.burst('bandpass', 500 + Math.random() * 400, .9, .3, v, Math.random() * .6 - .3);
+      this.nextSlap = t + 1.2 + Math.random() * 2.2;
     }
     if (t > this.nextBird) { this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
     if (t > this.nextKoel) { this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }

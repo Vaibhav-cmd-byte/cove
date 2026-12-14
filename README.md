@@ -17,6 +17,7 @@ A small, good-looking lake you drive a boat around. Built with three.js, runs in
 
 - Web: GitHub Pages (Settings → Pages → Source: **GitHub Actions**, once)
 - Android: download `Cove.apk` from the latest release and install it (allow installs from your browser), or open the web version in Chrome and tap **Install app**
+- iPhone: Actions tab → **Build iOS IPA** → **Run workflow**. When it finishes, download `Cove.ipa` from the latest `ios-v…` release and install it with Sideloadly using your Apple ID (free ID = re-install every 7 days). Or just open the web version in Safari → Share → **Add to Home Screen**
 
 ## Build locally
 

@@ -1,7 +1,7 @@
 // Procedural sound: no audio files, everything is synthesized with Web Audio.
 // Groups: engine (motor), nature (wind, lapping water, hull slaps, wake rush, birds, koel, insects).
 export class Sound {
-  constructor() { this.ctx = null; this.vol = { master: .8, engine: .6, nature: .8 }; }
+  constructor() { this.ctx = null; this.vol = { master: .8, engine: .5, nature: .8, music: .35 }; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -11,6 +11,12 @@ export class Sound {
     this.master = C.createGain(); this.master.connect(comp).connect(C.destination);
     this.eng = C.createGain(); this.nat = C.createGain();
     this.eng.connect(this.master); this.nat.connect(this.master);
+    // chill music bus: soft pads + sparse plucks through a warm echo
+    this.mus = C.createGain(); this.mus.connect(this.master);
+    this.musIn = C.createGain(); const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600;
+    const dl = C.createDelay(2); dl.delayTime.value = .48; const fb = C.createGain(); fb.gain.value = .38; const wet = C.createGain(); wet.gain.value = .35;
+    this.musIn.connect(lp); lp.connect(this.mus); lp.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(this.mus);
+    this.chordI = 0; this.nextChord = C.currentTime + .5; this.nextPluck = C.currentTime + 3;
 
     // noise buffers: white and brown (deep rumble for wind)
     const len = C.sampleRate * 4;
@@ -63,6 +69,7 @@ export class Sound {
     this.master.gain.setTargetAtTime(this.vol.master, t, .05);
     this.eng.gain.setTargetAtTime(this.vol.engine, t, .05);
     this.nat.gain.setTargetAtTime(this.vol.nature, t, .05);
+    this.mus.gain.setTargetAtTime(this.vol.music, t, .05);
   }
   suspend() { if (this.ctx) this.ctx.suspend(); }
   resume() { if (this.ctx) this.ctx.resume(); }
@@ -115,6 +122,29 @@ export class Sound {
     }
   }
 
+  note(f, start, dur, vol, type = 'triangle', att = 2.2) {
+    const C = this.ctx, o = C.createOscillator(), g = C.createGain();
+    o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 8;
+    g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(vol, start + att);
+    g.gain.setValueAtTime(vol, start + Math.max(att, dur - 3)); g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    o.connect(g).connect(this.musIn); o.start(start); o.stop(start + dur + .1);
+  }
+  music(t) {
+    if (this.vol.music <= 0) return;
+    if (t > this.nextChord) {
+      // Fmaj7 - Em7 - Dm9 - Cmaj7, slow and warm
+      const CH = [[174.6, 220, 261.6, 329.6], [164.8, 196, 246.9, 293.7], [146.8, 174.6, 220, 329.6], [130.8, 164.8, 196, 246.9]];
+      const ch = CH[this.chordI++ % 4], st = t + .05;
+      ch.forEach((f, i) => { this.note(f, st + i * .12, 9.5, .022); this.note(f * 2, st + i * .12, 9.5, .006, 'sine'); });
+      this.note(ch[0] / 2, st, 9.5, .03, 'sine');
+      this.nextChord = t + 8;
+    }
+    if (t > this.nextPluck) {
+      if (Math.random() < .6) { const P = [523.3, 587.3, 659.3, 784, 880, 1046.5]; this.note(P[Math.random() * P.length | 0], t + .02, 1.6, .02, 'sine', .01); }
+      this.nextPluck = t + 1.2 + Math.random() * 2.8;
+    }
+  }
+
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
   update(speed, thr, waveMotion) {
     if (!this.ctx || this.ctx.state !== 'running') return;
@@ -144,5 +174,6 @@ export class Sound {
     }
     if (t > this.nextBird) { this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
     if (t > this.nextKoel) { this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
+    this.music(t);
   }
 }

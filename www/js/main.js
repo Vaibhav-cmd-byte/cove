@@ -19,7 +19,7 @@ const PRESETS = {
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .6, nature: .8 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .5, nature: .8, music: .35, mood: 'golden', cruise: 0 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
 
@@ -77,19 +77,34 @@ const skyMat = new THREE.ShaderMaterial({
   if(uClouds>.5&&y>0.){vec2 cp=d.xz/(y+.12)*.9+vec2(uTime*.006,uTime*.002);float cl=fb(cp);
    cov=smoothstep(.48,.8,cl)*smoothstep(0.,.14,y);float sh=smoothstep(.5,.9,fb(cp+vec2(.12,.08)));
    vec3 cc=mix(vec3(1.02,1.0,.98),vec3(.52,.58,.65),sh*.85)+uSunCol*pow(mu,8.)*.7;
-   c=mix(c,cc*.85,cov*.92);}
+   c=mix(c,cc*.85*mix(vec3(1.),uHor*1.25,.55),cov*.92);}
   c+=uSunCol*smoothstep(.9993,.9997,mu)*30.*(1.-cov);
   gl_FragColor=vec4(c,1.);}`
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), skyMat));
-{
-  const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat));
-  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0, .1, 200).texture;
-}
+const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat));
+const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, builtMood = null;
 const sunL = new THREE.DirectionalLight(SUNC, 2.3); scene.add(sunL, sunL.target);
 sunL.shadow.bias = -.0004; sunL.shadow.normalBias = .4;
 { const c = sunL.shadow.camera; c.left = c.bottom = -60; c.right = c.top = 60; c.near = 1; c.far = 400; }
-scene.add(new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35));
+const hemi = new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35); scene.add(hemi);
+
+// ---- moods: the light, haze and how calm the water is ----
+const MOODS = {
+  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6 },
+  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1 },
+  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25 },
+};
+function setMood(m) {
+  const M = MOODS[m] || MOODS.golden;
+  SUN.set(...M.sun).normalize(); SUNC.setRGB(...M.sunc); HOR.setRGB(...M.hor); ZEN.setRGB(...M.zen);
+  scene.fog.color.copy(HOR); scene.fog.density = M.fog; wMat.uniforms.uFogD.value = M.fog;
+  sunL.color.copy(SUNC); sunL.intensity = M.li; hemi.intensity = M.hemi; renderer.toneMappingExposure = M.exp;
+  WAVES.forEach((w, i) => { w.z = BASEA[i] * M.calm; });
+  motes.material.opacity = M.glow;
+  if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, .1, 200); scene.environment = envRT.texture;
+  builtMood = m;
+}
 
 // ================= terrain =================
 const tg = new THREE.PlaneGeometry(1600, 1600, 320, 320); tg.rotateX(-Math.PI / 2);
@@ -181,6 +196,37 @@ const forest = [];
   }
   R.castShadow = R.receiveShadow = true; R.userData.full = nr; R.count = nr; scene.add(R); forest.push(R);
 }
+
+// ================= lily pads + lotus in the shallows =================
+{
+  let sd = 99; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  const padG = new THREE.CylinderGeometry(.55, .55, .03, 14, 1, false, .35, Math.PI * 2 - .35);
+  const petal = new THREE.ConeGeometry(.09, .32, 5); petal.translate(0, .16, 0); petal.rotateX(.55);
+  const parts = []; for (let i = 0; i < 6; i++) parts.push(petal.clone().rotateY(i * Math.PI / 3));
+  parts.push(new THREE.SphereGeometry(.07, 8, 6).translate(0, .06, 0));
+  const lotusG = mergeGeometries(parts.map(g => g.toNonIndexed()));
+  const pads = new THREE.InstancedMesh(padG, new THREE.MeshStandardMaterial({ roughness: .45 }), 520);
+  const lotus = new THREE.InstancedMesh(lotusG, new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: .6, emissive: 0x401020 }), 90);
+  const o = new THREE.Object3D(), c = new THREE.Color(); let np = 0, nl = 0;
+  for (let i = 0; i < 60000 && np < 520; i++) {
+    const x = (r() - .5) * 560, z = (r() - .5) * 560, h = H(x, z);
+    if (h < -1.5 || h > -.35 || fbm(x * .02, z * .02, 2) < .1) continue;
+    for (let k = 0; k < 4 && np < 520; k++) {
+      const px = x + (r() - .5) * 4, pz = z + (r() - .5) * 4, hh = H(px, pz); if (hh < -1.6 || hh > -.3) continue;
+      const s = .6 + r() * .8; o.position.set(px, .07, pz); o.rotation.set(0, r() * 6.28, 0); o.scale.set(s, 1, s); o.updateMatrix();
+      pads.setMatrixAt(np, o.matrix); c.setRGB(.07 + r() * .06, .2 + r() * .1, .05 + r() * .03); pads.setColorAt(np++, c);
+      if (r() < .18 && nl < 90) { o.position.y = .1; o.scale.setScalar(.9 + r() * .5); o.updateMatrix(); lotus.setMatrixAt(nl++, o.matrix); }
+    }
+  }
+  pads.receiveShadow = true;
+  for (const [m, n] of [[pads, np], [lotus, nl]]) { m.userData.full = n; m.count = n; scene.add(m); forest.push(m); }
+}
+// floating warm motes of light around the camera (pollen / fireflies)
+const MN = 160, mPos = new Float32Array(MN * 3), mSeed = new Float32Array(MN);
+for (let i = 0; i < MN; i++) { mPos[i * 3] = (Math.random() - .5) * 60; mPos[i * 3 + 1] = .5 + Math.random() * 8; mPos[i * 3 + 2] = (Math.random() - .5) * 60; mSeed[i] = Math.random() * 100; }
+const mGeo = new THREE.BufferGeometry(); mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
+const motes = new THREE.Points(mGeo, new THREE.PointsMaterial({ color: 0xffd9a0, size: .12, transparent: true, opacity: .6, depthWrite: false, blending: THREE.AdditiveBlending }));
+motes.frustumCulled = false; scene.add(motes);
 
 // ================= birds =================
 const birds = [];
@@ -308,6 +354,7 @@ const wMat = new THREE.ShaderMaterial({
 });
 const water = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200, 300, 300).rotateX(-Math.PI / 2), wMat);
 water.frustumCulled = false; scene.add(water);
+const BASEA = WAVES.map(w => w.z);
 function waveH(x, z, t) {
   let y = 0; const d = Math.max(0, -H(x, z)), fade = Math.min(Math.max(d / 4, .15), 1);
   for (const v of WAVES) { const k = 6.2831853 / v.w, c = Math.sqrt(9.8 / k); y += v.z * fade * Math.sin(k * (v.x * x + v.y * z - c * t)); }
@@ -412,8 +459,11 @@ function apply() {
   }
   for (const m of forest) m.count = Math.round(m.userData.full * S.trees);
   for (const b of birds) b.g.visible = S.preset !== 'low';
+  motes.visible = S.preset !== 'low';
+  if (builtMood !== S.mood) setMood(S.mood);
+  $('cruise').setAttribute('aria-pressed', !!S.cruise);
   $('fps').hidden = !S.fps;
-  sound.vol.master = S.master; sound.vol.engine = S.engine; sound.vol.nature = S.nature; sound.setVol();
+  sound.vol.master = S.master; sound.vol.engine = S.engine; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
   save();
 }
 addEventListener('resize', apply);
@@ -422,6 +472,7 @@ addEventListener('resize', apply);
 const pct = v => Math.round(v * 100) + '%';
 const UI = [
   ['h', 'Graphics'],
+  ['mood', 'Vibe', 'seg', [['golden', 'Golden hour'], ['dusk', 'Dusk'], ['day', 'Day']]],
   ['preset', 'Quality preset', 'seg', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]],
   ['res', 'Resolution', 'range', .5, 1, .05, pct],
   ['refl', 'Reflections', 'seg', [[0, 'Off'], [.35, 'Low'], [.7, 'High']]],
@@ -437,6 +488,7 @@ const UI = [
   ['master', 'Master volume', 'range', 0, 1, .05, pct],
   ['engine', 'Engine', 'range', 0, 1, .05, pct],
   ['nature', 'Water and nature', 'range', 0, 1, .05, pct],
+  ['music', 'Chill music', 'range', 0, 1, .05, pct],
 ];
 function renderUI() {
   $('rows').innerHTML = UI.map(([k, label, type, a, b, st, fmt]) => {
@@ -449,19 +501,21 @@ function renderUI() {
 function markCustom() { const p = PRESETS[S.preset]; if (p && Object.keys(p).some(k => p[k] !== S[k])) S.preset = 'custom'; }
 $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
-  const k = b.dataset.k, v = k === 'preset' ? b.dataset.v : +b.dataset.v;
-  if (k === 'preset') Object.assign(S, PRESETS[v], { preset: v }); else { S[k] = v; markCustom(); }
+  const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
+  if (k === 'preset') Object.assign(S, PRESETS[v], { preset: v }); else { S[k] = v; if (k !== 'mood') markCustom(); }
   apply(); renderUI();
 });
 $('rows').addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return; S[k] = +e.target.value;
   const row = UI.find(r => r[0] === k); $('o-' + k).textContent = row[6](S[k]);
-  if (!['master', 'engine', 'nature'].includes(k)) markCustom();
+  if (!['master', 'engine', 'nature', 'music'].includes(k)) markCustom();
   apply();
 });
 $('rows').addEventListener('change', renderUI);
 $('set').onclick = () => { renderUI(); $('panel').hidden = false; };
 $('close').onclick = () => { $('panel').hidden = true; };
+$('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
+$('zen').onclick = () => { document.body.classList.toggle('zen'); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
 fsBtn.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
@@ -492,9 +546,26 @@ document.addEventListener('visibilitychange', () => { document.hidden ? sound.su
 // ================= simulation step =================
 const clock = new THREE.Clock(); let acc = 0;
 const v3 = new THREE.Vector3(), camT = new THREE.Vector3(), look3 = new THREE.Vector3();
+// gentle autopilot: wanders between deep spots and steers around shallows
+let cruiseT = null;
+function pickTarget() { for (let i = 0; i < 200; i++) { const a = Math.random() * 6.28, d = 40 + Math.random() * 150, x = Math.cos(a) * d, z = Math.sin(a) * d; if (H(x, z) < -5) return { x, z }; } return { x: 0, z: 0 }; }
+function autopilot() {
+  if (!cruiseT || Math.hypot(cruiseT.x - st.x, cruiseT.z - st.z) < 30) cruiseT = pickTarget();
+  const want = Math.atan2(cruiseT.x - st.x, cruiseT.z - st.z);
+  let best = want, bestScore = 1e9;
+  for (let k = -5; k <= 5; k++) {
+    const a = want + k * .3; let pen = Math.abs(k) * .3;
+    for (const d of [14, 28, 45]) if (H(st.x + Math.sin(a) * d, st.z + Math.cos(a) * d) > -2.6) pen += 60 / d;
+    if (pen < bestScore) { bestScore = pen; best = a; }
+  }
+  let diff = best - st.hd; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  return { thr: .42, steer: Math.max(-1, Math.min(1, -diff * 1.6)) };
+}
 function step(dt, t) {
   const kT = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .5 : 0), kS = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  const thr = Math.max(-.5, Math.min(1, kT + tj.y)), steer = Math.max(-1, Math.min(1, kS + tj.x)), boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
+  let thr = Math.max(-.5, Math.min(1, kT + tj.y)), steer = Math.max(-1, Math.min(1, kS + tj.x)); const manual = thr !== 0 || steer !== 0;
+  if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
+  const boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
   st.thr += (thr - st.thr) * Math.min(1, dt * 3); st.steer += (steer - st.steer) * Math.min(1, dt * 5);
   const fx = Math.sin(st.hd), fz = Math.cos(st.hd);
   st.vx += fx * st.thr * 3.2 * boost * dt; st.vz += fz * st.thr * 3.2 * boost * dt;
@@ -550,7 +621,7 @@ function step(dt, t) {
     const fl = glide ? .08 : Math.sin(t * 9 + b.ph * 4) * .7; b.wr.rotation.z = fl; b.wl.rotation.z = -fl;
   }
   // camera
-  if (!lookP && Math.abs(st.thr) > .1) st.camYaw *= Math.exp(-1.2 * dt);
+  if (!lookP) { if (manual && Math.abs(st.thr) > .1) st.camYaw *= Math.exp(-1.2 * dt); else if (S.cruise && !manual) st.camYaw += dt * .03; }
   const cy = st.hd + st.camYaw;
   camT.set(st.x - Math.sin(cy) * 23, st.y + 8.5 + Math.min(sp / 9, 1) * .8, st.z - Math.cos(cy) * 23);
   camT.y = Math.max(camT.y, H(camT.x, camT.z) + 2);
@@ -560,6 +631,16 @@ function step(dt, t) {
   sunL.position.set(st.x + SUN.x * 200, SUN.y * 200, st.z + SUN.z * 200); sunL.target.position.set(st.x, 0, st.z);
   $('kn').textContent = Math.round(sp * 1.944);
   sound.update(spN, st.thr, Math.abs(st.pitch) * 20);
+  if (motes.visible) {
+    const cx = camera.position.x, cz = camera.position.z;
+    for (let i = 0; i < MN; i++) {
+      const j = i * 3, sd = mSeed[i];
+      mPos[j] += Math.sin(t * .3 + sd) * dt * .4; mPos[j + 1] += Math.sin(t * .5 + sd * 2) * dt * .15; mPos[j + 2] += Math.cos(t * .27 + sd) * dt * .4;
+      if (mPos[j] - cx > 30) mPos[j] -= 60; else if (mPos[j] - cx < -30) mPos[j] += 60;
+      if (mPos[j + 2] - cz > 30) mPos[j + 2] -= 60; else if (mPos[j + 2] - cz < -30) mPos[j + 2] += 60;
+    }
+    mGeo.attributes.position.needsUpdate = true;
+  }
   return spN;
 }
 
@@ -596,10 +677,10 @@ camera.position.set(st.x, 12, st.z + 26);
 requestAnimationFrame(frame);
 
 // ================= start + install =================
-const go = $('go'); go.disabled = false; go.textContent = 'Start the boat';
+const go = $('go'); go.disabled = false; $('golabel').textContent = 'drift';
 go.onclick = () => {
-  $('start').remove(); sound.start(); apply();
-  $('hint').textContent = touch ? 'Left side: drive · right side: look' : 'WASD to drive · Shift boost · drag to look';
+  const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); apply();
+  $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
 };
 let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('inst').hidden = false; });

@@ -24,20 +24,22 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 </head>
 <body>
 <style>
+body{text-transform:lowercase}
 #hud{position:fixed;left:0;top:0;pointer-events:none;padding:max(14px,env(safe-area-inset-top)) 16px 0 max(16px,env(safe-area-inset-left))}
-#hud h1{font:800 20px/1.05 "Red Hat Display",sans-serif;margin:0;text-shadow:0 1px 12px rgba(0,0,0,.35)}
+#hud h1{font:500 22px/1.05 "Red Hat Display",sans-serif;letter-spacing:.02em;margin:0;text-shadow:0 1px 12px rgba(0,0,0,.35)}
 #hud p{margin:4px 0 0;color:var(--dim);font-size:13px;text-shadow:0 1px 8px rgba(0,0,0,.4)}
 #fps{margin-top:6px;font-size:12px;color:var(--acc)}
 #spd{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));text-align:right;pointer-events:none}
-#spd b{display:block;font:800 52px/1 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(0,0,0,.35)}
+#spd b{display:block;font:500 46px/1 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(0,0,0,.35)}
 #spd span{font-size:13px;color:var(--dim)}
-#btns{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:flex;gap:8px}
-#btns button,#inst{background:var(--glass);border:1px solid rgba(255,255,255,.18);border-radius:999px;min-height:44px;padding:0 16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-#stick{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(10,24,26,.18);pointer-events:none;display:none;transform:translate(-50%,-50%)}
-#knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
+#btns{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#btns button,#inst{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);border-radius:999px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:opacity .4s}
+#btns button[aria-pressed=true]{background:rgba(95,224,200,.25);border-color:var(--acc)}
+body.zen #hud,body.zen #spd,body.zen #btns button:not(#zen){opacity:0;pointer-events:none}
+body.zen #zen{opacity:.35}
 </style>
-<div id="hud"><h1>Cove</h1><p id="hint">Drive the cove. Land is off-limits.</p><div id="fps" hidden></div></div>
-<div id="btns"><button id="full" type="button">Fullscreen</button><button id="set" type="button">Settings</button></div>
+<div id="hud"><h1>cove</h1><p id="hint">no rush. just water.</p><div id="fps" hidden></div></div>
+<div id="btns"><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="set" type="button">settings</button></div>
 <div id="spd"><b id="kn">0</b><span>knots</span></div>
 <div id="stick"><div id="knob"></div></div>
 
@@ -59,27 +61,33 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 .note{color:var(--dim);font-size:13px;margin:14px 0 0}
 </style>
 <div id="panel" hidden><div id="sheet">
-  <header><h2>Settings</h2><button id="close" type="button">Done</button></header>
+  <header><h2>settings</h2><button id="close" type="button">done</button></header>
   <div id="rows"></div>
-  <p class="note">Lower presets drop refraction, shadows and trees first. If the game stutters on your phone, try Medium or Low.</p>
+  <p class="note">lower presets drop refraction, shadows and trees first. if it stutters on your phone, try medium or low.</p>
 </div></div>
 
 <style>
-#start{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 30%,rgba(20,60,62,.35),rgba(6,18,20,.8));z-index:5;padding:24px}
-#card{max-width:440px;text-align:center}
-#card h2{font:800 clamp(40px,9vw,56px)/1.05 "Red Hat Display",sans-serif;margin:0 0 10px}
-#card p{color:var(--dim);margin:0 0 20px;font-size:16px}
-#go{font:800 17px "Red Hat Display",sans-serif;color:var(--deep);background:var(--acc);border:0;border-radius:999px;min-height:52px;padding:0 30px}
-#go:disabled{opacity:.55;cursor:wait}
-#inst{margin-left:8px;min-height:52px!important}
-#keys{margin-top:18px;font-size:13px;color:var(--dim)}
-#err{position:fixed;left:12px;right:12px;bottom:12px;color:#ffd0c8;font-size:12px;white-space:pre-wrap;z-index:9;pointer-events:none}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(to top,rgba(20,14,18,.55),rgba(20,14,18,.05) 65%);z-index:5;padding:24px;transition:opacity .8s}
+#card{text-align:center;display:grid;justify-items:center;gap:14px}
+#card h2{font:500 clamp(48px,11vw,84px)/1 "Red Hat Display",sans-serif;letter-spacing:.04em;margin:0;text-shadow:0 2px 30px rgba(0,0,0,.25)}
+#card p{color:var(--dim);margin:0;font-size:16px}
+#go{width:92px;height:92px;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.06);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;margin-top:10px;transition:transform .5s ease,background .5s ease;animation:breathe 4.5s ease-in-out infinite}
+#go:hover{background:rgba(255,255,255,.14);transform:scale(1.04)}
+#go svg{width:30px;height:30px;margin-left:5px;opacity:.9}
+#go:disabled{opacity:.4;cursor:wait;animation:none}
+#golabel{font:500 14px "Red Hat Text",sans-serif;color:var(--dim);letter-spacing:.12em}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,.18)}50%{box-shadow:0 0 0 14px rgba(255,255,255,0)}}
+#inst{min-height:40px!important}
+#keys{font-size:13px;color:rgba(242,246,245,.55);max-width:420px}
+#err{position:fixed;left:12px;right:12px;bottom:12px;color:#ffd0c8;font-size:12px;white-space:pre-wrap;z-index:9;pointer-events:none;text-transform:none}
 </style>
 <div id="start"><div id="card">
-  <h2>Cove</h2>
-  <p>A hazy lake, five islands and one boat. Cruise, carve wakes, and listen to the water, wind and birds. Headphones help.</p>
-  <button id="go" type="button" disabled>Loading 3D engine…</button><button id="inst" type="button" hidden>Install app</button>
-  <div id="keys">Phone: hold the left side to steer and throttle, drag the right side to look.<br>Keyboard: W A S D or arrows, Shift to boost, drag the mouse to look.</div>
+  <h2>cove</h2>
+  <p>no rush. just water, wind and birds.</p>
+  <button id="go" type="button" disabled aria-label="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+  <span id="golabel">loading…</span>
+  <button id="inst" type="button" hidden>install app</button>
+  <div id="keys">headphones on. hold the left side to drive, drag the right side to look. or tap cruise and let it float you around.</div>
 </div></div>
 <div id="err"></div>
 

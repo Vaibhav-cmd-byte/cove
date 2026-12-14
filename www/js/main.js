@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -218,10 +219,10 @@ const simMat = new THREE.ShaderMaterial({
   vec2 w=(vUv-.5)*${SS.toFixed(1)};
   float dep=texture2D(uDepth,w/${DS.toFixed(1)}+.5).r*40.-10.;
   vec2 d=w-uBoat.xy,fw=uBoat.zw,sd=vec2(fw.y,-fw.x);float qf=dot(d,fw),qs=dot(d,sd);
-  float e=(qf*qf)/(2.3*2.3)+(qs*qs)/(.85*.85);float sp=clamp(uSpeed/14.,0.,1.);
-  if(e<1.)nx=mix(nx,-.06-.28*sp,.25);
+  float e=(qf*qf)/(5.8*5.8)+(qs*qs)/(1.6*1.6);float sp=clamp(uSpeed/14.,0.,1.);
+  if(e<1.)nx=mix(nx,-.1-.35*sp,.25);
   f=mix(f,n.b*.25,.18)*.992;
-  if(qf<-1.7&&qf>-3.2&&abs(qs)<.45+(-1.7-qf)*.3)f+=sp*.12+.004*step(.05,sp);
+  if(qf<-5.6&&qf>-8.5&&abs(qs)<.6+(-5.6-qf)*.35)f+=sp*.12+.004*step(.05,sp);
   f+=smoothstep(1.8,1.,e)*smoothstep(.6,1.,e)*sp*.05;
   f+=smoothstep(.12,.35,abs(nx))*.015;
   if(dep<1.2)f+=abs(nx)*.4;
@@ -261,7 +262,7 @@ const wMat = new THREE.ShaderMaterial({
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
   void main(){
   vec2 d=vW.xz-uBoat.xy,fw=uBoat.zw,sd=vec2(fw.y,-fw.x);float qf=dot(d,fw),qs=dot(d,sd);
-  float e=(qf*qf)/(2.32*2.32)+(qs*qs)/(.84*.84);if(e<1.)discard;
+  float e=(qf*qf)/(5.7*5.7)+(qs*qs)/(1.55*1.55);if(e<1.)discard;
   float dist=length(cameraPosition-vW);vec3 V=(cameraPosition-vW)/dist;
   vec2 g=vec2(0.);
   for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,vW.xz)-c*uTime);g+=v.z*vFade*k*cos(f)*v.xy;}
@@ -312,41 +313,13 @@ function waveH(x, z, t) {
   return y;
 }
 
-// ================= boat =================
-function outline(s) { const p = new THREE.Shape(); p.moveTo(-.8 * s, -2.3 * s); p.lineTo(.8 * s, -2.3 * s); p.quadraticCurveTo(.98 * s, .7 * s, 0, 2.4 * s); p.quadraticCurveTo(-.98 * s, .7 * s, -.8 * s, -2.3 * s); return p; }
-const orient = g => g.rotateX(-Math.PI / 2).rotateY(Math.PI);
-const boat = new THREE.Group();
-{
-  const planks = document.createElement('canvas'); planks.width = 256; planks.height = 512; const x = planks.getContext('2d');
-  for (let i = 0; i < 8; i++) { const l = 38 + Math.random() * 12; x.fillStyle = `hsl(28,42%,${l}%)`; x.fillRect(i * 32, 0, 32, 512);
-    for (let k = 0; k < 14; k++) { x.strokeStyle = `rgba(60,35,15,${.08 + Math.random() * .1})`; x.beginPath(); const yy = Math.random() * 512; x.moveTo(i * 32 + 2, yy); x.bezierCurveTo(i * 32 + 10, yy + 30, i * 32 + 22, yy - 20, i * 32 + 30, yy + 15); x.stroke(); }
-    x.fillStyle = 'rgba(30,18,8,.55)'; x.fillRect(i * 32, 0, 2, 512); }
-  const pt = new THREE.CanvasTexture(planks); pt.colorSpace = THREE.SRGBColorSpace; pt.wrapS = pt.wrapT = THREE.RepeatWrapping; pt.repeat.set(.4, .2); pt.anisotropy = 4;
-  const hullM = new THREE.MeshPhysicalMaterial({ color: 0xeef0f2, roughness: .3, clearcoat: 1, clearcoatRoughness: .08 });
-  const blue = new THREE.MeshPhysicalMaterial({ color: 0x1d4f78, roughness: .35, clearcoat: .8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: .45, metalness: .5 });
-  const floorM = new THREE.MeshStandardMaterial({ map: pt, roughness: .75, side: THREE.DoubleSide });
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: .95 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: .7 });
-  const red = new THREE.MeshPhysicalMaterial({ color: 0xb3261e, roughness: .4, clearcoat: .6 });
-  const ring = (s1, s2, dep) => { const sh = outline(s1); sh.holes.push(outline(s2)); return orient(new THREE.ExtrudeGeometry(sh, { depth: dep, bevelEnabled: false, curveSegments: 18 })); };
-  const mesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; boat.add(o); return o; };
-  mesh(ring(1, .9, .75).translate(0, -.3, 0), hullM);
-  mesh(ring(1.012, .95, .1).translate(0, .25, 0), blue);
-  mesh(ring(1.02, .93, .06).translate(0, .45, 0), wood);
-  mesh(orient(new THREE.ShapeGeometry(outline(1), 18)).translate(0, -.3, 0), hullM);
-  mesh(orient(new THREE.ShapeGeometry(outline(.9), 18)).translate(0, .02, 0), floorM);
-  const add = (g, m, x, y, z) => { const o = mesh(g, m); o.position.set(x, y, z); return o; };
-  add(new THREE.BoxGeometry(1.3, .08, .38), wood, 0, .32, -1.45); add(new THREE.BoxGeometry(1.45, .08, .38), wood, 0, .32, .45);
-  add(new THREE.BoxGeometry(.4, .62, .46), dark, 0, .62, -2.5); add(new THREE.BoxGeometry(.36, .1, .42), red, 0, .97, -2.5);
-  add(new THREE.CylinderGeometry(.06, .06, .9), dark, 0, .05, -2.55);
-  add(new THREE.CylinderGeometry(.035, .035, .6), dark, .15, .72, -2.05).rotation.x = Math.PI / 2.4;
-  add(new THREE.BoxGeometry(.32, .34, .22), red, -.45, .2, -1.95);
-  for (const s of [-1, 1]) { const oar = add(new THREE.CylinderGeometry(.03, .03, 2.4, 6), wood, s * .55, .4, .2); oar.rotation.x = Math.PI / 2;
-    add(new THREE.BoxGeometry(.03, .16, .5), wood, s * .55, .4, 1.35); }
-  add(new THREE.CapsuleGeometry(.25, .42, 4, 10), cloth, .12, .78, -1.55); add(new THREE.SphereGeometry(.19, 16, 12), cloth, .12, 1.33, -1.5);
-}
-scene.add(boat);
+// ================= boat (fishing trawler, 12 m, bow along +Z, waterline at y=0) =================
+const BL = 6, BW = 1.75; // half length, half beam in metres
+const boat = new THREE.Group(); scene.add(boat);
+new GLTFLoader().load('models/fishing_boat.glb', g => {
+  g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.vertexColors = true; o.material.needsUpdate = true; } });
+  boat.add(g.scene);
+}, undefined, () => { $('err').textContent = 'The boat model could not load.'; });
 
 // spray
 const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float32Array(SPN * 3), spLife = new Float32Array(SPN);
@@ -484,14 +457,14 @@ function step(dt, t) {
   const thr = Math.max(-.5, Math.min(1, kT + tj.y)), steer = Math.max(-1, Math.min(1, kS + tj.x)), boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
   st.thr += (thr - st.thr) * Math.min(1, dt * 3); st.steer += (steer - st.steer) * Math.min(1, dt * 5);
   const fx = Math.sin(st.hd), fz = Math.cos(st.hd);
-  st.vx += fx * st.thr * 7 * boost * dt; st.vz += fz * st.thr * 7 * boost * dt;
-  let vf = st.vx * fx + st.vz * fz, vs = st.vx * fz - st.vz * fx; vf *= Math.exp(-.45 * dt); vs *= Math.exp(-2.6 * dt);
+  st.vx += fx * st.thr * 3.2 * boost * dt; st.vz += fz * st.thr * 3.2 * boost * dt;
+  let vf = st.vx * fx + st.vz * fz, vs = st.vx * fz - st.vz * fx; vf *= Math.exp(-.35 * dt); vs *= Math.exp(-1.8 * dt);
   st.vx = fx * vf + fz * vs; st.vz = fz * vf - fx * vs;
-  st.hd -= st.steer * 1.35 * Math.min(Math.max(Math.abs(vf) / 6, .3), 1) * Math.sign(vf || 1) * dt;
+  st.hd -= st.steer * .6 * Math.min(Math.max(Math.abs(vf) / 4, .3), 1) * Math.sign(vf || 1) * dt;
   st.x += st.vx * dt; st.z += st.vz * dt;
   const nfx = Math.sin(st.hd), nfz = Math.cos(st.hd);
-  for (const [a, b] of [[2.6, 0], [-2.4, 0], [.8, 1], [.8, -1], [-1.2, 1], [-1.2, -1]]) {
-    const px = st.x + nfx * a + nfz * b, pz = st.z + nfz * a - nfx * b, h = H(px, pz), lim = -.75;
+  for (const [a, b] of [[6.3, 0], [-6.2, 0], [2, 1.85], [2, -1.85], [-3, 1.85], [-3, -1.85]]) {
+    const px = st.x + nfx * a + nfz * b, pz = st.z + nfz * a - nfx * b, h = H(px, pz), lim = -1.6;
     if (h > lim) {
       let gx = H(px + .6, pz) - H(px - .6, pz), gz = H(px, pz + .6) - H(px, pz - .6); const gl = Math.hypot(gx, gz) || 1; gx /= gl; gz /= gl;
       const push = Math.min((h - lim) * .6 + .03, .6); st.x -= gx * push; st.z -= gz * push;
@@ -499,22 +472,22 @@ function step(dt, t) {
     }
   }
   const Rr = Math.hypot(st.x, st.z), RM = SS / 2 - 20; if (Rr > RM) { st.x *= RM / Rr; st.z *= RM / Rr; }
-  const hb = waveH(st.x + nfx * 2, st.z + nfz * 2, t), hs = waveH(st.x - nfx * 2, st.z - nfz * 2, t),
-    hp = waveH(st.x + nfz * .8, st.z - nfx * .8, t), hq = waveH(st.x - nfz * .8, st.z + nfx * .8, t);
-  const sp = Math.hypot(st.vx, st.vz);
-  const ty = (hb + hs + hp + hq) / 4 + .02 + Math.min(sp / 14, 1) * .08,
-    tp = -Math.atan((hb - hs) / 4) - Math.min(Math.max(vf, 0) / 14, 1) * .07,
-    tr = -Math.atan((hp - hq) / 1.6) + st.steer * .1 * Math.min(sp / 10, 1);
-  const k = Math.min(1, dt * 4); st.y += (ty - st.y) * k; st.pitch += (tp - st.pitch) * k; st.roll += (tr - st.roll) * k;
+  const hb = waveH(st.x + nfx * 5, st.z + nfz * 5, t), hs = waveH(st.x - nfx * 5, st.z - nfz * 5, t),
+    hp = waveH(st.x + nfz * 1.6, st.z - nfx * 1.6, t), hq = waveH(st.x - nfz * 1.6, st.z + nfx * 1.6, t);
+  const sp = Math.hypot(st.vx, st.vz), spN = sp * 1.55;
+  const ty = (hb + hs + hp + hq) / 4 + Math.min(sp / 9, 1) * .1 + Math.sin(t * .9) * .03,
+    tp = -Math.atan((hb - hs) / 10) - Math.min(Math.max(vf, 0) / 9, 1) * .03 + Math.sin(t * .7) * .006,
+    tr = -Math.atan((hp - hq) / 3.2) + st.steer * .06 * Math.min(sp / 7, 1) + Math.sin(t * .55) * .01;
+  const k = Math.min(1, dt * 2.2); st.y += (ty - st.y) * k; st.pitch += (tp - st.pitch) * k; st.roll += (tr - st.roll) * k;
   boat.position.set(st.x, st.y, st.z); boat.rotation.set(st.pitch, st.hd, st.roll, 'YXZ');
   boatU.set(st.x, st.z, nfx, nfz);
   // spray
-  if (sp > 4) {
-    const n = Math.min(6, (sp - 4) * .6) | 0;
+  if (sp > 3) {
+    const n = Math.min(6, (sp - 3) * 1.1) | 0;
     for (let i = 0; i < n; i++) {
       const s = i % 2 ? 1 : -1, j = spI; spI = (spI + 1) % SPN;
-      spPos[j * 3] = st.x + nfx * 1.3 + nfz * .75 * s; spPos[j * 3 + 1] = st.y; spPos[j * 3 + 2] = st.z + nfz * 1.3 - nfx * .75 * s;
-      const out = 1.5 + sp * .12 + Math.random();
+      spPos[j * 3] = st.x + nfx * 4.6 + nfz * 1.1 * s; spPos[j * 3 + 1] = st.y + .2; spPos[j * 3 + 2] = st.z + nfz * 4.6 - nfx * 1.1 * s;
+      const out = 1.5 + sp * .25 + Math.random();
       spVel[j * 3] = nfz * s * out + st.vx * .5; spVel[j * 3 + 1] = 1.2 + Math.random() * 1.8; spVel[j * 3 + 2] = -nfx * s * out + st.vz * .5; spLife[j] = .6 + Math.random() * .5;
     }
   }
@@ -534,15 +507,15 @@ function step(dt, t) {
   // camera
   if (!lookP && Math.abs(st.thr) > .1) st.camYaw *= Math.exp(-1.2 * dt);
   const cy = st.hd + st.camYaw;
-  camT.set(st.x - Math.sin(cy) * 11, st.y + 4 + Math.min(sp / 14, 1) * .6, st.z - Math.cos(cy) * 11);
+  camT.set(st.x - Math.sin(cy) * 23, st.y + 8.5 + Math.min(sp / 9, 1) * .8, st.z - Math.cos(cy) * 23);
   camT.y = Math.max(camT.y, H(camT.x, camT.z) + 2);
   camera.position.lerp(camT, 1 - Math.exp(-3.2 * dt));
-  look3.set(st.x + nfx * 4, st.y + 1.1, st.z + nfz * 4); camera.lookAt(look3);
+  look3.set(st.x + nfx * 6, st.y + 2.6, st.z + nfz * 6); camera.lookAt(look3);
   // shadow box follows the boat
   sunL.position.set(st.x + SUN.x * 200, SUN.y * 200, st.z + SUN.z * 200); sunL.target.position.set(st.x, 0, st.z);
   $('kn').textContent = Math.round(sp * 1.944);
-  sound.update(sp, st.thr, Math.abs(st.pitch) * 8);
-  return sp;
+  sound.update(spN, st.thr, Math.abs(st.pitch) * 20);
+  return spN;
 }
 
 // ================= frame =================
@@ -574,7 +547,7 @@ function frame() {
 }
 
 apply();
-camera.position.set(st.x, 8, st.z + 14);
+camera.position.set(st.x, 12, st.z + 26);
 requestAnimationFrame(frame);
 
 // ================= start + install =================

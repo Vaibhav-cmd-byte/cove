@@ -18,7 +18,7 @@ const PRESETS = {
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
 const save = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
@@ -98,6 +98,7 @@ const hemi = new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35); scene.add(hemi)
 
 // ---- moods: the light, haze and how calm the water is ----
 const MOODS = {
+  sunrise: { sun: [-.5, .08, -.86], sunc: [1, .62, .52], hor: [.80, .62, .66], zen: [.30, .38, .62], li: 1.7, hemi: .32, exp: 1.0, calm: .3, fog: .0032, glow: .45, night: 0, bio: 0, lan: 0, mcol: [1, .88, .8], msz: .22 },
   golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
   dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .26 },
   day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
@@ -416,6 +417,28 @@ const lantern = {};
   lantern.glass.position.set(.95, 2.45, -2.2); boat.add(lantern.glass);
   lantern.light = new THREE.PointLight(0xffa860, 0, 16, 2); lantern.light.position.set(.95, 2.4, -2.2); boat.add(lantern.light);
 }
+// ---- helm at the bow: pedestal, console, brass compass and a wooden ship's wheel ----
+const helm = new THREE.Group(); helm.position.set(0, 1.14, 4.85); helm.visible = false; boat.add(helm);
+const wheelG = new THREE.Group();
+{
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4228, roughness: .55 }), brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: .3, metalness: .85 });
+  const ped = new THREE.Mesh(new THREE.BoxGeometry(.24, 1.0, .24), wood); ped.position.y = .5; helm.add(ped);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(.72, .07, .42), wood); top.position.set(0, 1.02, .08); top.rotation.x = .25; helm.add(top);
+  const comp = new THREE.Mesh(new THREE.SphereGeometry(.05, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), brass); comp.position.set(.26, 1.08, .14); helm.add(comp);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(.048, 20), new THREE.MeshStandardMaterial({ color: 0x0d1a1c, roughness: .1, metalness: .3 })); glass.rotation.x = -Math.PI / 2; glass.position.set(.26, 1.081, .14); helm.add(glass);
+  wheelG.position.set(0, 1.28, -.08); wheelG.rotation.x = -.3; wheelG.scale.setScalar(.8); helm.add(wheelG);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.3, .022, 10, 40), wood); wheelG.add(rim);
+  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(.12, .015, 8, 24), wood); wheelG.add(rim2);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .08, 16), brass); hub.rotation.x = Math.PI / 2; wheelG.add(hub);
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2, sp = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, .34, 6), wood);
+    sp.position.set(Math.cos(a) * .17, Math.sin(a) * .17, 0); sp.rotation.z = a - Math.PI / 2; wheelG.add(sp);
+    const hd = new THREE.Mesh(new THREE.CylinderGeometry(.022, .016, .11, 8), wood);
+    hd.position.set(Math.cos(a) * .375, Math.sin(a) * .375, 0); hd.rotation.z = a - Math.PI / 2; wheelG.add(hd);
+  }
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .2, 8), brass); shaft.rotation.x = Math.PI / 2; shaft.position.set(0, 1.25, .03); helm.add(shaft);
+  helm.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+}
 const crew = new THREE.Group(); crew.position.set(0, 1.42, -1.25); crew.rotation.y = Math.PI; boat.add(crew);
 const angler = {};
 {
@@ -519,6 +542,11 @@ function apply() {
   motes.visible = S.preset !== 'low';
   if (builtMood !== S.mood) setMood(S.mood, builtMood === null);
   $('night').setAttribute('aria-pressed', S.mood === 'night');
+  const hv = S.view === 'helm';
+  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
+  for (const b of document.querySelectorAll('#helmui button')) b.setAttribute('aria-pressed', +b.dataset.t === S.helmThr);
+  camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix();
+  if (started) $('hint').textContent = hv ? 'drag low to turn the wheel · drag high to look around' : (touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise');
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
   sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
@@ -530,7 +558,7 @@ addEventListener('resize', apply);
 const pct = v => Math.round(v * 100) + '%';
 const UI = [
   ['h', 'Graphics'],
-  ['mood', 'Vibe', 'seg', [['golden', 'Golden'], ['dusk', 'Dusk'], ['day', 'Day'], ['night', 'Night']]],
+  ['mood', 'Vibe', 'seg', [['sunrise', 'Sunrise'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['day', 'Day'], ['night', 'Night']]],
   ['preset', 'Quality preset', 'seg', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]],
   ['res', 'Resolution', 'range', .5, 1, .05, pct],
   ['refl', 'Reflections', 'seg', [[0, 'Off'], [.35, 'Low'], [.7, 'High']]],
@@ -575,6 +603,9 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
+$('view').onclick = () => { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
+$('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
+addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat) { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -582,22 +613,29 @@ fsBtn.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() 
 
 // ================= input =================
 const sound = new Sound();
-const st = { x: 0, z: 60, hd: Math.PI, vx: 0, vz: 0, y: 0, pitch: 0, roll: 0, camYaw: 0, thr: 0, steer: 0 };
+const st = { x: 0, z: 60, hd: Math.PI, vx: 0, vz: 0, y: 0, pitch: 0, roll: 0, camYaw: 0, thr: 0, steer: 0, wheel: 0, headYaw: 0, headPitch: 0 };
+let started = false;
 for (let r = 0; r < 200 && H(st.x, st.z) > -3; r += 4) st.z = 60 - r;
 const keys = {}; addEventListener('keydown', e => { keys[e.code] = 1; }); addEventListener('keyup', e => { keys[e.code] = 0; });
-const stick = $('stick'), knob = $('knob'); let joy = null, lookP = null; const tj = { x: 0, y: 0 };
+const stick = $('stick'), knob = $('knob'); let joy = null, lookP = null, wheelP = null; const tj = { x: 0, y: 0 };
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
-  if (e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
+  if (S.view === 'helm' && e.clientY > innerHeight * .55 && !wheelP) { wheelP = { id: e.pointerId, x: e.clientX }; return; }
+  if (S.view !== 'helm' && e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
     joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; stick.style.display = 'block'; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px';
-  } else if (!lookP) lookP = { id: e.pointerId, x: e.clientX };
+  } else if (!lookP) lookP = { id: e.pointerId, x: e.clientX, y: e.clientY };
 });
 cv.addEventListener('pointermove', e => {
   if (joy && e.pointerId === joy.id) {
     let dx = e.clientX - joy.x, dy = e.clientY - joy.y; const l = Math.hypot(dx, dy); if (l > 50) { dx *= 50 / l; dy *= 50 / l; }
     tj.x = dx / 50; tj.y = -dy / 50; knob.style.transform = `translate(${dx}px,${dy}px)`;
-  } else if (lookP && e.pointerId === lookP.id) { st.camYaw -= (e.clientX - lookP.x) * .006; lookP.x = e.clientX; }
+  } else if (wheelP && e.pointerId === wheelP.id) { st.wheel = Math.max(-1, Math.min(1, st.wheel + (e.clientX - wheelP.x) * .0045)); wheelP.x = e.clientX; }
+  else if (lookP && e.pointerId === lookP.id) {
+    if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
+    else st.camYaw -= (e.clientX - lookP.x) * .006;
+    lookP.x = e.clientX; lookP.y = e.clientY;
+  }
 });
 let tapStart = null; const taps = [], ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), wplane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
 function tapWater(cx, cy) {
@@ -606,7 +644,7 @@ function tapWater(cx, cy) {
 }
 const up = e => {
   if (tapStart && e.pointerId === tapStart.id && !(joy && e.pointerId === joy.id) && performance.now() - tapStart.t < 350 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10) tapWater(e.clientX, e.clientY);
-  tapStart = null; if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; };
+  tapStart = null; if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; if (wheelP && e.pointerId === wheelP.id) wheelP = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 document.addEventListener('visibilitychange', () => { document.hidden ? sound.suspend() : sound.resume(); });
 
@@ -653,11 +691,17 @@ function fishStep(dt, t) {
   fish.lookAt(fishB.x, fish.position.y + Math.cos(u * Math.PI) * 1.4, fishB.z);
   if (u >= 1) { fish.visible = false; fishT = -1; taps.push({ x: fishB.x, z: fishB.z, s: .35, r: 2 }); sound.splash && sound.splash(1); }
 }
+const hEu = new THREE.Euler(), hQ = new THREE.Quaternion();
 function step(dt, t) {
   moodStep(dt); fishStep(dt, t);
   const kT = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .5 : 0), kS = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  let thr = Math.max(-.5, Math.min(1, kT + tj.y)), steer = Math.max(-1, Math.min(1, kS + tj.x)); const manual = thr !== 0 || steer !== 0;
+  const hv = S.view === 'helm';
+  if (hv && !wheelP) st.wheel *= Math.exp(-.7 * dt);                     // wheel drifts back to centre on its own
+  const HT = [0, .3, .62];
+  let thr = Math.max(-.5, Math.min(1, kT + tj.y + (hv && !kT ? HT[S.helmThr] : 0))), steer = Math.max(-1, Math.min(1, kS + tj.x + (hv ? st.wheel : 0)));
+  const manual = kT !== 0 || kS !== 0 || tj.x !== 0 || tj.y !== 0 || !!wheelP || (hv && Math.abs(st.wheel) > .05);
   if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
+  wheelG.rotation.z += (-steer * 2.4 - wheelG.rotation.z) * Math.min(1, dt * 3);
   const boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
   st.thr += (thr - st.thr) * Math.min(1, dt * 3); st.steer += (steer - st.steer) * Math.min(1, dt * 5);
   const fx = Math.sin(st.hd), fz = Math.cos(st.hd);
@@ -711,12 +755,20 @@ function step(dt, t) {
     const fl = glide ? .08 : Math.sin(t * 9 + b.ph * 4) * .7; b.wr.rotation.z = fl; b.wl.rotation.z = -fl;
   }
   // camera
+  if (hv) {
+    // helm view: eyes at the bow, horizon kept steady (only a hint of the boat's rocking)
+    if (!lookP) { st.headYaw *= Math.exp(-.45 * dt); st.headPitch *= Math.exp(-.45 * dt); }
+    hEu.set(st.pitch * .35, st.hd, st.roll * .3, 'YXZ'); hQ.setFromEuler(hEu);
+    camera.position.set(0, 2.95 + Math.sin(t * 1.1) * .012, 3.78).applyQuaternion(hQ).add(boat.position);
+    camera.rotation.set(-.04 + st.headPitch + st.pitch * .3, st.hd + Math.PI + st.headYaw, -st.roll * .25, 'YXZ');
+  } else {
   if (!lookP) { if (manual && Math.abs(st.thr) > .1) st.camYaw *= Math.exp(-1.2 * dt); else if (S.cruise && !manual) st.camYaw += dt * .03; }
   const cy = st.hd + st.camYaw;
   camT.set(st.x - Math.sin(cy) * 23, st.y + 8.5 + Math.min(sp / 9, 1) * .8, st.z - Math.cos(cy) * 23);
   camT.y = Math.max(camT.y, H(camT.x, camT.z) + 2);
   camera.position.lerp(camT, 1 - Math.exp(-3.2 * dt));
   look3.set(st.x + nfx * 6, st.y + 2.6, st.z + nfz * 6); camera.lookAt(look3);
+  }
   // shadow box follows the boat
   sunL.position.set(st.x + SUN.x * 200, SUN.y * 200, st.z + SUN.z * 200); sunL.target.position.set(st.x, 0, st.z);
   $('kn').textContent = Math.round(sp * 1.944);
@@ -770,7 +822,7 @@ requestAnimationFrame(frame);
 // ================= start + install =================
 const go = $('go'); go.disabled = false; $('golabel').textContent = 'drift';
 go.onclick = () => {
-  const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); apply();
+  const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
   $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
 };
 let deferred = null;

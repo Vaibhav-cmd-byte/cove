@@ -56,7 +56,7 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .3, 600
 const HOR = new THREE.Color(.60, .68, .72), ZEN = new THREE.Color(.20, .36, .58), SUNC = new THREE.Color(1, .9, .74);
 const SUN = new THREE.Vector3(.32, .27, -.9).normalize();
 scene.fog = new THREE.FogExp2(HOR.clone(), .0023);
-const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 };
+const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 }, nightU = { value: 0 }, bioU = { value: 0 };
 
 const GLSL_NOISE = `
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -66,9 +66,10 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i)
 // ---- sky with drifting clouds ----
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { uHor: { value: HOR }, uZen: { value: ZEN }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uTime: timeU, uClouds: cloudsU },
+  uniforms: { uHor: { value: HOR }, uZen: { value: ZEN }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uTime: timeU, uClouds: cloudsU, uNight: nightU },
   vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader: `uniform vec3 uHor,uZen,uSun,uSunCol;uniform float uTime,uClouds;varying vec3 vW;${GLSL_NOISE}
+  fragmentShader: `uniform vec3 uHor,uZen,uSun,uSunCol;uniform float uTime,uClouds,uNight;varying vec3 vW;${GLSL_NOISE}
+  float hs3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
   float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(p);p=p*2.07+vec2(13.1,7.7);a*=.5;}return s;}
   void main(){vec3 d=normalize(vW-cameraPosition);float y=d.y;
   vec3 c=mix(uHor,uZen,pow(clamp(y,0.,1.),.5));c=mix(c,uHor*.8,smoothstep(0.,-.25,y));
@@ -77,8 +78,13 @@ const skyMat = new THREE.ShaderMaterial({
   if(uClouds>.5&&y>0.){vec2 cp=d.xz/(y+.12)*.9+vec2(uTime*.006,uTime*.002);float cl=fb(cp);
    cov=smoothstep(.48,.8,cl)*smoothstep(0.,.14,y);float sh=smoothstep(.5,.9,fb(cp+vec2(.12,.08)));
    vec3 cc=mix(vec3(1.02,1.0,.98),vec3(.52,.58,.65),sh*.85)+uSunCol*pow(mu,8.)*.7;
-   c=mix(c,cc*.85*mix(vec3(1.),uHor*1.25,.55),cov*.92);}
-  c+=uSunCol*smoothstep(.9993,.9997,mu)*30.*(1.-cov);
+   c=mix(c,cc*.85*mix(vec3(1.),uHor*1.25,.55)*mix(1.,.1,uNight),cov*.92);}
+  if(uNight>.01&&y>0.){vec3 cell=floor(d*260.);float h=hs3(cell);float star=step(.9965,h)*smoothstep(0.,.12,y);
+   float tw=.6+.4*sin(uTime*(1.5+h*4.)+h*60.);vec3 bn=normalize(vec3(.35,.62,.7));float band=exp(-pow(dot(d,bn)*4.5,2.));
+   float mw=band*(.35+.65*fb(d.xz/(y+.35)*2.5+3.))*smoothstep(0.,.3,y);
+   c+=uNight*(1.-cov)*(vec3(1.,.95,.88)*star*tw*(1.5+h*5.)+vec3(.30,.33,.55)*mw*.22);}
+  c+=mix(uSunCol*30.,vec3(5.,5.2,5.6),uNight)*smoothstep(mix(.9993,.99955,uNight),mix(.9997,.9998,uNight),mu)*(1.-cov);
+  c+=uNight*vec3(.25,.3,.45)*pow(mu,180.)*1.5;
   gl_FragColor=vec4(c,1.);}`
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), skyMat));
@@ -91,19 +97,39 @@ const hemi = new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35); scene.add(hemi)
 
 // ---- moods: the light, haze and how calm the water is ----
 const MOODS = {
-  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6 },
-  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1 },
-  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25 },
+  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .12 },
+  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .13 },
+  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .12 },
+  night:  { sun: [-.35, .42, -.84], sunc: [.32, .40, .58], hor: [.035, .045, .075], zen: [.004, .008, .026], li: .55, hemi: .06, exp: 1.35, calm: .5, fog: .002, glow: .95, night: 1, bio: 1, lan: 7, mcol: [.7, 1, .35], msz: .2 },
 };
-function setMood(m) {
-  const M = MOODS[m] || MOODS.golden;
-  SUN.set(...M.sun).normalize(); SUNC.setRGB(...M.sunc); HOR.setRGB(...M.hor); ZEN.setRGB(...M.zen);
-  scene.fog.color.copy(HOR); scene.fog.density = M.fog; wMat.uniforms.uFogD.value = M.fog;
-  sunL.color.copy(SUNC); sunL.intensity = M.li; hemi.intensity = M.hemi; renderer.toneMappingExposure = M.exp;
-  WAVES.forEach((w, i) => { w.z = BASEA[i] * M.calm; });
-  motes.material.opacity = M.glow;
-  if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, .1, 200); scene.environment = envRT.texture;
+let curP = null, moodTr = null;
+const lerpP = (a, b, e) => { const o = {}; for (const k in b) o[k] = Array.isArray(b[k]) ? b[k].map((v, i) => a[k][i] + (v - a[k][i]) * e) : a[k] + (b[k] - a[k]) * e; return o; };
+function regenEnv() { if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, .1, 200); scene.environment = envRT.texture; }
+function applyP(P) {
+  curP = P;
+  SUN.set(...P.sun).normalize(); SUNC.setRGB(...P.sunc); HOR.setRGB(...P.hor); ZEN.setRGB(...P.zen);
+  scene.fog.color.copy(HOR); scene.fog.density = P.fog; wMat.uniforms.uFogD.value = P.fog;
+  sunL.color.copy(SUNC); sunL.intensity = P.li; hemi.intensity = P.hemi; renderer.toneMappingExposure = P.exp;
+  WAVES.forEach((w, i) => { w.z = BASEA[i] * P.calm; });
+  motes.material.opacity = P.glow; motes.material.color.setRGB(...P.mcol); motes.material.size = P.msz;
+  nightU.value = P.night; bioU.value = P.bio;
+  lantern.light.intensity = P.lan; lantern.glass.material.emissiveIntensity = .2 + P.lan * .6;
+  lotusMat.emissive.setRGB(.25 + P.night * .6, .06 + P.night * .1, .12 + P.night * .3);
+  if (bloom) bloom.strength = .3 + P.night * .45;
+  sound.night = P.night;
+}
+function setMood(m, instant) {
+  const to = MOODS[m] || MOODS.golden;
+  if (instant || !curP) { applyP(lerpP(to, to, 1)); regenEnv(); moodTr = null; }
+  else moodTr = { from: curP, to, t: 0, dur: 6, env: 0 };
   builtMood = m;
+}
+function moodStep(dt) {
+  if (!moodTr) return;
+  moodTr.t += dt; const k = Math.min(1, moodTr.t / moodTr.dur), e = k * k * (3 - 2 * k);
+  applyP(lerpP(moodTr.from, moodTr.to, e));
+  if (k - moodTr.env > .2 || k === 1) { regenEnv(); moodTr.env = k; }
+  if (k === 1) moodTr = null;
 }
 
 // ================= terrain =================
@@ -125,10 +151,10 @@ const tg = new THREE.PlaneGeometry(1600, 1600, 320, 320); tg.rotateX(-Math.PI / 
 }
 const tMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
 tMat.onBeforeCompile = s => {
-  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU;
+  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU; s.uniforms.uNight = nightU;
   s.vertexShader = 'varying vec3 vW;varying float vNy;\n' + s.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;vNy=normal.y;');
-  s.fragmentShader = `varying vec3 vW;varying float vNy;uniform float uTime,uBedTint;${GLSL_NOISE}
+  s.fragmentShader = `varying vec3 vW;varying float vNy;uniform float uTime,uBedTint,uNight;${GLSL_NOISE}
 float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){float tt=t*(1.-(3.5/float(n+1)));i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));c+=1./length(vec2(p.x/(sin(i.x+tt)/inten),p.y/(cos(i.y+tt)/inten)));}c/=4.;c=1.17-pow(c,1.4);return pow(abs(c),8.);}
 ` + s.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -142,7 +168,7 @@ float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){f
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.62*wetK;')
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   {float dep=-vW.y;if(dep>0.){vec2 cp=mod(vW.xz*.22,6.28318)-250.;float cs=caus(cp,uTime*.6);
-  totalEmissiveRadiance+=vec3(.8,1.,.9)*clamp(cs,0.,1.)*.55*exp(-dep*.22)*smoothstep(0.,.6,dep);
+  totalEmissiveRadiance+=vec3(.8,1.,.9)*clamp(cs,0.,1.)*.55*(1.-uNight*.9)*exp(-dep*.22)*smoothstep(0.,.6,dep);
   diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.75,.68),smoothstep(0.,5.,dep)*uBedTint);}}`);
 };
 const terrain = new THREE.Mesh(tg, tMat); terrain.receiveShadow = true; scene.add(terrain);
@@ -198,6 +224,7 @@ const forest = [];
 }
 
 // ================= lily pads + lotus in the shallows =================
+const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: .6, emissive: 0x401020 });
 {
   let sd = 99; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   const padG = new THREE.CylinderGeometry(.55, .55, .03, 14, 1, false, .35, Math.PI * 2 - .35);
@@ -206,7 +233,7 @@ const forest = [];
   parts.push(new THREE.SphereGeometry(.07, 8, 6).translate(0, .06, 0));
   const lotusG = mergeGeometries(parts.map(g => g.toNonIndexed()));
   const pads = new THREE.InstancedMesh(padG, new THREE.MeshStandardMaterial({ roughness: .45 }), 520);
-  const lotus = new THREE.InstancedMesh(lotusG, new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: .6, emissive: 0x401020 }), 90);
+  const lotus = new THREE.InstancedMesh(lotusG, lotusMat, 90);
   const o = new THREE.Object3D(), c = new THREE.Color(); let np = 0, nl = 0;
   for (let i = 0; i < 60000 && np < 520; i++) {
     const x = (r() - .5) * 560, z = (r() - .5) * 560, h = H(x, z);
@@ -257,9 +284,9 @@ const SS = 520, SN = 512;
 const rtOpt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
 let simA = new THREE.WebGLRenderTarget(SN, SN, rtOpt), simB = simA.clone();
 const simMat = new THREE.ShaderMaterial({
-  uniforms: { uPrev: { value: null }, uDepth: { value: depthTex }, uBoat: { value: new THREE.Vector4() }, uSpeed: { value: 0 }, uT: { value: 1 / SN } },
+  uniforms: { uPrev: { value: null }, uDepth: { value: depthTex }, uBoat: { value: new THREE.Vector4() }, uSpeed: { value: 0 }, uT: { value: 1 / SN }, uTap: { value: new THREE.Vector4() } },
   vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-  fragmentShader: `uniform sampler2D uPrev,uDepth;uniform vec4 uBoat;uniform float uSpeed,uT;varying vec2 vUv;
+  fragmentShader: `uniform sampler2D uPrev,uDepth;uniform vec4 uBoat,uTap;uniform float uSpeed,uT;varying vec2 vUv;
   void main(){vec4 c=texture2D(uPrev,vUv);float h=c.r,p=c.g,f=c.b;
   vec4 n=texture2D(uPrev,vUv+vec2(uT,0.))+texture2D(uPrev,vUv-vec2(uT,0.))+texture2D(uPrev,vUv+vec2(0.,uT))+texture2D(uPrev,vUv-vec2(0.,uT));
   float nx=(h+(h-p)*.985+.2*(n.r-4.*h))*.993;
@@ -273,6 +300,7 @@ const simMat = new THREE.ShaderMaterial({
   f+=smoothstep(1.8,1.,e)*smoothstep(.6,1.,e)*sp*.05;
   f+=smoothstep(.12,.35,abs(nx))*.015;
   if(dep<1.2)f+=abs(nx)*.4;
+  if(uTap.z>0.){float td=length(w-uTap.xy);if(td<uTap.w){float k=1.-td/uTap.w;nx-=uTap.z*k*k;f+=.7*k*uTap.z;}}
   if(dep<.05)nx=0.;
   gl_FragColor=vec4(nx,h,clamp(f,0.,1.),1.);}`
 });
@@ -295,7 +323,7 @@ const wMat = new THREE.ShaderMaterial({
   uniforms: {
     uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRes: { value: resU },
     uMVP: { value: mirrorVP }, uWaves: { value: WAVES }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uFog: { value: HOR }, uZen: { value: ZEN },
-    uFogD: { value: .0023 }, uBoat: { value: boatU }, uReflOn: { value: 1 }, uDetail: { value: 7 }
+    uFogD: { value: .0023 }, uBoat: { value: boatU }, uBio: bioU, uReflOn: { value: 1 }, uDetail: { value: 7 }
   },
   vertexShader: `uniform float uTime;uniform sampler2D uDepth,uSim;uniform vec4 uWaves[4];
   varying vec3 vW;varying float vD,vH,vFade;
@@ -304,7 +332,7 @@ const wMat = new THREE.ShaderMaterial({
   vec3 o=vec3(0.);for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,w.xz)-c*uTime);o.y+=v.z*fade*sin(f);o.xz+=.6*v.z*fade*v.xy*cos(f);}
   vec2 su=w.xz/${SS.toFixed(1)}+.5;if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.)o.y+=texture2D(uSim,su).r;
   w+=o;vW=w;vD=d;vH=o.y;vFade=fade;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader: `uniform float uTime,uFogD,uReflOn,uDetail;uniform sampler2D uSim,uRefl,uRefr;uniform vec2 uRes;uniform mat4 uMVP;uniform vec4 uWaves[4];
+  fragmentShader: `uniform float uTime,uFogD,uReflOn,uDetail,uBio;uniform sampler2D uSim,uRefl,uRefr;uniform vec2 uRes;uniform mat4 uMVP;uniform vec4 uWaves[4];
   uniform vec3 uSun,uSunCol,uFog,uZen;uniform vec4 uBoat;
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
   void main(){
@@ -316,9 +344,9 @@ const wMat = new THREE.ShaderMaterial({
   float df=1./(1.+dist*.025);
   for(int i=0;i<9;i++){if(float(i)>=uDetail)break;float a=float(i)*2.39996+.4;vec2 D=vec2(cos(a),sin(a));float L=.9+float(i)*.6,k=6.2831853/L,c=sqrt(9.8/k);
    g+=.08*df*cos(k*(dot(D,vW.xz)-c*uTime*.8)+float(i)*1.7)*D*(.6+.4*vn(vW.xz*.15+float(i)));}
-  vec2 su=vW.xz/${SS.toFixed(1)}+.5;float foamW=0.;
+  vec2 su=vW.xz/${SS.toFixed(1)}+.5;float foamW=0.,simE=0.;
   if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.){float t=${(1 / SN).toFixed(6)},s=${(SS / SN).toFixed(4)}*2.;
-   g+=vec2(texture2D(uSim,su+vec2(t,0.)).r-texture2D(uSim,su-vec2(t,0.)).r,texture2D(uSim,su+vec2(0.,t)).r-texture2D(uSim,su-vec2(0.,t)).r)/s*1.4;
+   vec2 sg=vec2(texture2D(uSim,su+vec2(t,0.)).r-texture2D(uSim,su-vec2(t,0.)).r,texture2D(uSim,su+vec2(0.,t)).r-texture2D(uSim,su-vec2(0.,t)).r)/s;g+=sg*1.4;simE=length(sg);
    foamW=texture2D(uSim,su).b;}
   vec3 N=normalize(vec3(-g.x,1.,-g.y));
   float cosT=max(dot(N,V),0.);float fres=.02+.98*pow(1.-cosT,5.);
@@ -333,12 +361,12 @@ const wMat = new THREE.ShaderMaterial({
   vec2 suv=gl_FragCoord.xy/uRes;vec2 ruv2=clamp(suv+N.xz*.035*clamp(dd*.4,0.,1.),.001,.999);
   vec3 under=texture2D(uRefr,ruv2).rgb;
   vec3 tr=exp(-vec3(.42,.11,.095)*dd*1.1);
-  vec3 scat=mix(vec3(.04,.25,.22),vec3(.005,.045,.05),1.-exp(-dd*.15))*(1.-exp(-dd*.35))*(.55+.6*max(uSun.y,0.));
+  vec3 scat=mix(vec3(.04,.25,.22),vec3(.005,.045,.05),1.-exp(-dd*.15))*(1.-exp(-dd*.35))*(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;
   scat+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
   col=(under*tr+scat)*(1.-fres)+refl*fres+spec;alpha=1.;
 #else
   vec3 body=mix(vec3(.05,.30,.26),vec3(.004,.04,.045),1.-exp(-dd*.2));
-  body*=.55+.6*max(uSun.y,0.);body+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
+  body*=(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;body+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
   float a=1.-exp(-dd*.5);
   col=body*a*(1.-fres)+refl*fres+spec;alpha=a*(1.-fres)+fres;
 #endif
@@ -346,8 +374,11 @@ const wMat = new THREE.ShaderMaterial({
   float shore=smoothstep(1.3,.05,vD)*smoothstep(.35,.8,n1*.55+n2*.25+.35*sin(vD*7.-uTime*1.7));
   float wake=foamW*smoothstep(.3,.75,n2*.75+foamW*.5)*.8;
   float foam=clamp(shore+wake,0.,1.)*smoothstep(-.3,.05,vD);
-  vec3 fc=vec3(.9,.95,.94)*(.6+.5*max(uSun.y,0.));
-  col=mix(col,fc,foam);alpha=mix(alpha,1.,foam);
+  vec3 fc=vec3(.9,.95,.94)*(.6+.5*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;
+  col=mix(col,fc,foam*(1.-uBio*.75));alpha=mix(alpha,1.,foam*(1.-uBio*.5));
+  if(uBio>.01){vec3 bio=vec3(.12,.85,1.);float sp=.45+.55*vn(vW.xz*5.+uTime*.8)*vn(vW.xz*1.7-uTime*.3);
+   float gl=(wake*2.4+shore*1.1+clamp(simE*4.,0.,1.6)+foamW*.6)*sp*uBio;
+   col+=bio*gl*2.2;alpha=max(alpha,clamp(gl,0.,1.));}
   col*=1.-.35*exp(-(e-1.)*1.6);
   float fg=1.-exp(-pow(uFogD*dist,2.));col=mix(col,uFog,fg);alpha=mix(alpha,1.,fg);
   gl_FragColor=vec4(col,alpha);}`
@@ -370,6 +401,14 @@ new GLTFLoader().load('models/fishing_boat.glb', g => {
 }, undefined, () => { $('err').textContent = 'The boat model could not load.'; });
 
 // ---- a chill angler: sits on the hatch facing the wake, rod over the stern ----
+const lantern = {};
+{
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, 1.3, 6), new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: .6 }));
+  pole.position.set(.95, 1.75, -2.2); boat.add(pole);
+  lantern.glass = new THREE.Mesh(new THREE.CylinderGeometry(.09, .11, .22, 10), new THREE.MeshStandardMaterial({ color: 0xffd8a0, emissive: 0xffa24a, emissiveIntensity: .2, roughness: .3 }));
+  lantern.glass.position.set(.95, 2.45, -2.2); boat.add(lantern.glass);
+  lantern.light = new THREE.PointLight(0xffa860, 0, 16, 2); lantern.light.position.set(.95, 2.4, -2.2); boat.add(lantern.light);
+}
 const crew = new THREE.Group(); crew.position.set(0, 1.42, -1.25); crew.rotation.y = Math.PI; boat.add(crew);
 const angler = {};
 {
@@ -433,13 +472,13 @@ const gradeShader = {
   float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.08);c=(c-.5)*1.04+.5;
   c*=mix(1.,.8,smoothstep(.5,1.2,length((vUv-.5)*vec2(1.3,1.))*1.4));gl_FragColor=vec4(c,1.);}`
 };
-let composer, bloom, builtAA = -1;
+let composer, bloom = null, builtAA = -1;
 function makeComposer() {
   if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: S.aa ? 4 : 0 });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .55, .92); composer.addPass(bloom);
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), curP ? .3 + curP.night * .45 : .3, .55, .92); composer.addPass(bloom);
   composer.addPass(new OutputPass()); composer.addPass(new ShaderPass(gradeShader));
   builtAA = S.aa;
 }
@@ -471,7 +510,8 @@ function apply() {
   for (const m of forest) m.count = Math.round(m.userData.full * S.trees);
   for (const b of birds) b.g.visible = S.preset !== 'low';
   motes.visible = S.preset !== 'low';
-  if (builtMood !== S.mood) setMood(S.mood);
+  if (builtMood !== S.mood) setMood(S.mood, builtMood === null);
+  $('night').setAttribute('aria-pressed', S.mood === 'night');
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
   sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
@@ -483,7 +523,7 @@ addEventListener('resize', apply);
 const pct = v => Math.round(v * 100) + '%';
 const UI = [
   ['h', 'Graphics'],
-  ['mood', 'Vibe', 'seg', [['golden', 'Golden hour'], ['dusk', 'Dusk'], ['day', 'Day']]],
+  ['mood', 'Vibe', 'seg', [['golden', 'Golden'], ['dusk', 'Dusk'], ['day', 'Day'], ['night', 'Night']]],
   ['preset', 'Quality preset', 'seg', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]],
   ['res', 'Resolution', 'range', .5, 1, .05, pct],
   ['refl', 'Reflections', 'seg', [[0, 'Off'], [.35, 'Low'], [.7, 'High']]],
@@ -528,6 +568,7 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
+$('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
 fsBtn.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
@@ -540,7 +581,7 @@ const keys = {}; addEventListener('keydown', e => { keys[e.code] = 1; }); addEve
 const stick = $('stick'), knob = $('knob'); let joy = null, lookP = null; const tj = { x: 0, y: 0 };
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => {
-  cv.setPointerCapture(e.pointerId);
+  cv.setPointerCapture(e.pointerId); tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
   if (e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
     joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; stick.style.display = 'block'; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px';
   } else if (!lookP) lookP = { id: e.pointerId, x: e.clientX };
@@ -551,7 +592,14 @@ cv.addEventListener('pointermove', e => {
     tj.x = dx / 50; tj.y = -dy / 50; knob.style.transform = `translate(${dx}px,${dy}px)`;
   } else if (lookP && e.pointerId === lookP.id) { st.camYaw -= (e.clientX - lookP.x) * .006; lookP.x = e.clientX; }
 });
-const up = e => { if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; };
+let tapStart = null; const taps = [], ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), wplane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+function tapWater(cx, cy) {
+  ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  if (ray.ray.intersectPlane(wplane, hitP) && H(hitP.x, hitP.z) < -.3 && hitP.distanceTo(camera.position) < 160) { taps.push({ x: hitP.x, z: hitP.z, s: .45, r: 3.2 }); sound.plop && sound.plop(); }
+}
+const up = e => {
+  if (tapStart && e.pointerId === tapStart.id && !(joy && e.pointerId === joy.id) && performance.now() - tapStart.t < 350 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10) tapWater(e.clientX, e.clientY);
+  tapStart = null; if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 document.addEventListener('visibilitychange', () => { document.hidden ? sound.suspend() : sound.resume(); });
 
@@ -573,7 +621,33 @@ function autopilot() {
   let diff = best - st.hd; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   return { thr: .42, steer: Math.max(-1, Math.min(1, -diff * 1.6)) };
 }
+// jumping fish: an arc out of the water with a splash at each end (glows at night)
+const fish = new THREE.Group();
+{
+  const fm = new THREE.MeshStandardMaterial({ color: 0xb9c4cc, metalness: .7, roughness: .3, emissive: 0x0a3a44 });
+  const b = new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8), fm); b.scale.set(.8, 1, 3.2); fish.add(b);
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(.12, .25, 4), fm); tail.rotation.x = -Math.PI / 2; tail.position.z = -.5; tail.scale.x = .25; fish.add(tail);
+  fish.visible = false; scene.add(fish);
+}
+let fishT = -1, nextFish = 6; const fishA = new THREE.Vector3(), fishB = new THREE.Vector3();
+function fishStep(dt, t) {
+  if (fishT < 0) {
+    if (t < nextFish) return;
+    nextFish = t + (curP && curP.night > .5 ? 2.5 : 6) + Math.random() * 6;
+    const a = st.hd + (Math.random() - .5) * 2.2, d = 14 + Math.random() * 30, x = st.x + Math.sin(a) * d, z = st.z + Math.cos(a) * d;
+    if (H(x, z) > -1.5) return;
+    const dir = Math.random() * 6.28, len = 1.8 + Math.random() * 1.6;
+    fishA.set(x, 0, z); fishB.set(x + Math.cos(dir) * len, 0, z + Math.sin(dir) * len);
+    fishT = 0; fish.visible = true; taps.push({ x, z, s: .3, r: 1.8 }); sound.splash && sound.splash(.6);
+    return;
+  }
+  fishT += dt / .85; const u = Math.min(fishT, 1);
+  fish.position.lerpVectors(fishA, fishB, u); fish.position.y = Math.sin(u * Math.PI) * 1.1 - .1;
+  fish.lookAt(fishB.x, fish.position.y + Math.cos(u * Math.PI) * 1.4, fishB.z);
+  if (u >= 1) { fish.visible = false; fishT = -1; taps.push({ x: fishB.x, z: fishB.z, s: .35, r: 2 }); sound.splash && sound.splash(1); }
+}
 function step(dt, t) {
+  moodStep(dt); fishStep(dt, t);
   const kT = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .5 : 0), kS = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   let thr = Math.max(-.5, Math.min(1, kT + tj.y)), steer = Math.max(-1, Math.min(1, kS + tj.x)); const manual = thr !== 0 || steer !== 0;
   if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
@@ -662,6 +736,7 @@ function frame() {
   while (acc > 1 / 60 && n < 3) {
     acc -= 1 / 60; n++;
     simMat.uniforms.uPrev.value = simA.texture; simMat.uniforms.uBoat.value.copy(boatU); simMat.uniforms.uSpeed.value = sp;
+    const tp = taps.shift(); if (tp) simMat.uniforms.uTap.value.set(tp.x, tp.z, tp.s, tp.r); else simMat.uniforms.uTap.value.z = 0;
     renderer.setRenderTarget(simB); renderer.render(simScene, simCam); const tmp = simA; simA = simB; simB = tmp;
   }
   wMat.uniforms.uSim.value = simA.texture;

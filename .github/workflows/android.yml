@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, sukoon-yoga]
   workflow_dispatch:
 permissions:
   contents: write
@@ -71,7 +71,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Cove v1.0.${{ github.run_number }}
+          tag_name: v1.0.${{ github.run_number }}${{ github.ref != 'refs/heads/main' && '-yoga-test' || '' }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}   # branch builds never show up as the latest version
+          name: Cove v1.0.${{ github.run_number }}${{ github.ref != 'refs/heads/main' && ' (yoga test)' || '' }}
           body: Android build of Cove. Download Cove.apk on your phone and open it to install. Builds from v1.0.5 on share one signing key, so they update over each other. If an older Cove (v1.0.4 or earlier) is installed, uninstall it once first.
           files: Cove.apk

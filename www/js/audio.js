@@ -5,8 +5,8 @@ export class Sound {
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
-    let C;
-    try { C = this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
+    let C;   // 'playback' asks for a roomy buffer, so busy frames can't cut the sound
+    try { C = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); } catch (e) { this.ctx = null; return; }
     const comp = C.createDynamicsCompressor();
     comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 2.5; comp.attack.value = .03; comp.release.value = .4;
     const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = .5;
@@ -17,7 +17,7 @@ export class Sound {
     // chill music bus: soft pads + sparse plucks through a warm echo
     this.mus = C.createGain(); this.mus.connect(this.master);
     // soft hall reverb (generated impulse), shared by the music and distant birds: sounds like it drifts over water
-    const len2 = C.sampleRate * 3.2, ir = C.createBuffer(2, len2, C.sampleRate);
+    const len2 = Math.floor(C.sampleRate * 2.2), ir = C.createBuffer(2, len2, C.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len2; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len2, 3.2); }
     this.verb = C.createConvolver(); this.verb.buffer = ir; this.verbG = C.createGain(); this.verbG.gain.value = .55;
     this.verb.connect(this.verbG).connect(this.master); this.mus.connect(this.verb);
@@ -37,7 +37,10 @@ export class Sound {
     const w = this.white.getChannelData(0), b = brown.getChannelData(0);
     let last = 0;
     for (let i = 0; i < len; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + .02 * r) / 1.02; b[i] = last * 3.5; }
-    const loop = buf => { const s = C.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * 3); return s; };
+    // blend the end of each noise loop into its start: the join used to click every 4 seconds
+    const fade = C.sampleRate * .5 | 0, seamless = d => { const n = d.length - fade, o = d.slice(); for (let i = 0; i < fade; i++) { const k = i / fade * Math.PI / 2; o[i] = d[i] * Math.sin(k) + d[n + i] * Math.cos(k); } d.set(o); };
+    seamless(w); seamless(b); const loopEnd = (len - fade) / C.sampleRate;
+    const loop = buf => { const s = C.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = loopEnd; s.start(0, Math.random() * 3); return s; };
     const filt = (type, f, q = .7) => { const x = C.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
     const gain = v => { const g = C.createGain(); g.gain.value = v; return g; };
 
@@ -51,14 +54,14 @@ export class Sound {
     this.rushF = filt('bandpass', 900, .8); this.rushG = gain(0);
     loop(this.white).connect(this.rushF).connect(this.rushG).connect(this.nat);
     // insects: narrow band noise, amplitude-modulated
-    const insG = gain(.0035); this.insG = insG;
+    const insG = gain(.0012); this.insG = insG;
     // rain: soft hiss + low patter; campfire: warm rumble (crackles are scheduled in update)
     this.rainG = gain(0); loop(this.white).connect(filt('bandpass', 2400, .45)).connect(filt('lowpass', 5000)).connect(this.rainG).connect(this.nat);
     this.rainLo = gain(0); loop(brown).connect(filt('lowpass', 600)).connect(this.rainLo).connect(this.nat);
     this.fireG = gain(0); this.firePan = C.createStereoPanner ? C.createStereoPanner() : gain(1); loop(brown).connect(filt('lowpass', 380)).connect(this.fireG).connect(this.firePan).connect(this.nat);
     this.nextDrip = 0; this.nextCrack = 0;
     loop(this.white).connect(filt('bandpass', 5200, 7)).connect(insG).connect(this.nat);
-    const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.003);
+    const lfo = C.createOscillator(); lfo.frequency.value = .35; const lfoG = gain(.0006);   // a slow swell, not a fast buzz
     lfo.connect(lfoG).connect(insG.gain); lfo.start();
 
     // soft electric-style hum: sines and a triangle, heavily low-passed, no distortion
@@ -80,13 +83,14 @@ export class Sound {
   setVol() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.vol.master, t, this.fadedIn ? .05 : 1.4); this.fadedIn = true;
+    if (!this.away) this.master.gain.setTargetAtTime(this.vol.master, t, this.fadedIn ? .05 : 1.4); this.fadedIn = true;
     this.eng.gain.setTargetAtTime(this.vol.engine, t, .05);
     this.nat.gain.setTargetAtTime(this.vol.nature, t, .05);
     this.mus.gain.setTargetAtTime(this.vol.music * (1 - .45 * (this.rain || 0)), t, .5);
   }
-  suspend() { if (this.ctx) this.ctx.suspend(); }
-  resume() { if (this.ctx) this.ctx.resume(); }
+  // pausing fades out first and coming back fades in, so it never snaps
+  suspend() { if (!this.ctx) return; this.away = true; this.master.gain.cancelScheduledValues(this.ctx.currentTime); this.master.gain.setTargetAtTime(0, this.ctx.currentTime, .08); clearTimeout(this.sT); if (document.hidden) this.ctx.suspend(); else this.sT = setTimeout(() => { if (this.away) this.ctx.suspend(); }, 450); }
+  resume() { if (!this.ctx) return; clearTimeout(this.sT); this.away = false; this.ctx.resume(); this.master.gain.cancelScheduledValues(this.ctx.currentTime); this.master.gain.setTargetAtTime(this.vol.master, this.ctx.currentTime, .5); }
 
   // short filtered noise hit: water lap, splash, slap
   burst(type, f, q, dur, vol, pan = 0, at = 0) {
@@ -193,24 +197,26 @@ export class Sound {
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 
-  world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }
+  world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (!this.ctx || this.ctx.currentTime < (this.nextPan || 0)) return; this.nextPan = this.ctx.currentTime + .12; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }
 
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
   update(speed, thr, waveMotion) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const C = this.ctx, t = C.currentTime, sf = Math.min(speed / 14, 1);
-    this.windG.gain.setTargetAtTime(.03 + .02 * Math.sin(t * .13) + .012 * Math.sin(t * .37 + 1) + sf * .025, t, .6);
-    this.windF.frequency.setTargetAtTime(300 + 150 * (.5 + .5 * Math.sin(t * .21)) + sf * 200, t, .6);
-    this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5), t, .3);
-    this.rushG.gain.setTargetAtTime(sf * sf * .035, t, .4);
-    this.rushF.frequency.setTargetAtTime(700 + sf * 500, t, .4);
-
     const target = .18 + Math.abs(thr) * .82;
     this.rpm += (target - this.rpm) * .05;
-    const f = 55 + this.rpm * 35 + speed * .6;
-    this.o1.frequency.setTargetAtTime(f, t, .2); this.o2.frequency.setTargetAtTime(f * 2, t, .2); this.o3.frequency.setTargetAtTime(f / 2, t, .2);
-    this.engF.frequency.setTargetAtTime(180 + this.rpm * 320, t, .2);
-    this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25);
+    const steer = t > (this.nextSet || 0); if (steer) this.nextSet = t + .12;   // knobs turn 8 times a second, each one gliding, instead of on every frame
+    if (steer) {
+      this.windG.gain.setTargetAtTime(.03 + .02 * Math.sin(t * .13) + .012 * Math.sin(t * .37 + 1) + sf * .025, t, .6);
+      this.windF.frequency.setTargetAtTime(300 + 150 * (.5 + .5 * Math.sin(t * .21)) + sf * 200, t, .6);
+      this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5), t, .3);
+      this.rushG.gain.setTargetAtTime(sf * sf * .035, t, .4);
+      this.rushF.frequency.setTargetAtTime(700 + sf * 500, t, .4);
+      const f = 55 + this.rpm * 35 + speed * .6;
+      this.o1.frequency.setTargetAtTime(f, t, .2); this.o2.frequency.setTargetAtTime(f * 2, t, .2); this.o3.frequency.setTargetAtTime(f / 2, t, .2);
+      this.engF.frequency.setTargetAtTime(180 + this.rpm * 320, t, .2);
+      this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25);
+    }
 
     if (t > this.nextLap) {
       this.burst('bandpass', 280 + Math.random() * 420, 1.2, .35 + Math.random() * .45, .012 + Math.random() * .022 * (1 - sf * .6), Math.random() * 1.4 - .7);
@@ -221,11 +227,11 @@ export class Sound {
       this.burst('bandpass', 500 + Math.random() * 400, .9, .3, v, Math.random() * .6 - .3);
       this.nextSlap = t + 1.2 + Math.random() * 2.2;
     }
-    this.insG.gain.setTargetAtTime(.0035 + this.night * .012, t, 1);
+    if (steer) this.insG.gain.setTargetAtTime(.0012 + this.night * .004, t, 1);
     if (t > this.nextBird) { if (Math.random() > this.night && this.rain < .3) this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
     if (t > this.nextKoel) { if (this.night < .5) this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
-    this.rainG.gain.setTargetAtTime(this.rain * .05, t, .5); this.rainLo.gain.setTargetAtTime(this.rain * .05, t, .5);
-    this.fireG.gain.setTargetAtTime(this.fire * .09, t, .3);
+    if (steer) { this.rainG.gain.setTargetAtTime(this.rain * .05, t, .5); this.rainLo.gain.setTargetAtTime(this.rain * .05, t, .5); }
+    if (steer) this.fireG.gain.setTargetAtTime(this.fire * .09, t, .3);
     if (this.rain > .15 && t > this.nextDrip) { this.burst('bandpass', 1800 + Math.random() * 3000, 3, .05, .006 + Math.random() * .01 * this.rain, Math.random() * 1.6 - .8); this.nextDrip = t + .03 + Math.random() * .25 / this.rain; }
     if (this.fire > .02 && t > this.nextCrack) { this.burst('highpass', 1800 + Math.random() * 2500, .8, .03 + Math.random() * .04, .02 + Math.random() * .05 * this.fire, (this.fpan || 0) * .8 + Math.random() * .2 - .1); this.nextCrack = t + .05 + Math.random() * .4; }
     this.music(t);

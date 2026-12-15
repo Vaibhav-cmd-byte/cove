@@ -2,6 +2,7 @@ package com.vaibhav.cove;
 
 import android.os.Bundle;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -14,6 +15,14 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
+        // back button: step out of the yoga space first, otherwise leave the app running in the background
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                getBridge().getWebView().evaluateJavascript("!!(window.__coveBack && window.__coveBack())",
+                    used -> { if (!"true".equals(used)) moveTaskToBack(true); });
+            }
+        });
     }
 
     @Override

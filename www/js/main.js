@@ -134,7 +134,7 @@ function moodStep(dt) {
   if (!moodTr) return;
   const k = Math.min(1, (performance.now() - moodTr.t0) / 1000 / moodTr.dur), e = k * k * (3 - 2 * k); moodTr.t = k;
   applyP(lerpP(moodTr.from, moodTr.to, e));
-  if (k - moodTr.env > .2 || k === 1) { regenEnv(); moodTr.env = k; }
+  if (k === 1) regenEnv();
   if (k === 1) moodTr = null;
 }
 
@@ -430,14 +430,14 @@ const deers = [];
 const mistLayers = [];
 {
   const geo = new THREE.PlaneGeometry(1000, 1000).rotateX(-Math.PI / 2);
-  [.4, 1, 1.8, 2.8, 4, 5.6, 7.5].forEach((h, i) => {
+  [.6, 1.8, 3.4, 5.6].forEach((h, i) => {
     const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false,
       uniforms: { uTime: timeU, uMist: mistU, uFog: { value: HOR }, uSunCol: { value: SUNC }, uLayer: { value: i } },
       vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
       fragmentShader: `uniform float uTime,uMist,uLayer;uniform vec3 uFog,uSunCol;varying vec3 vW;${GLSL_NOISE}${FB_GLSL}
       void main(){float d=length(vW.xz-cameraPosition.xz);vec2 p=vW.xz*.011+vec2(uTime*.010,uTime*.006)+uLayer*3.7;float n=fb(p);
-      float a=uMist*smoothstep(.36,.72,n)*smoothstep(5.,40.,d)*(1.-smoothstep(380.,500.,d))*(.15-uLayer*.015);
+      float a=uMist*smoothstep(.36,.72,n)*smoothstep(5.,40.,d)*(1.-smoothstep(380.,500.,d))*(.22-uLayer*.03);
       gl_FragColor=vec4(uFog*1.08+uSunCol*.06,a);}`
     }));
     m.position.y = h; m.frustumCulled = false; m.renderOrder = 2; scene.add(m); mistLayers.push(m);
@@ -573,7 +573,8 @@ function worldStep(dt, t) {
   shower.amt += Math.max(-dt / 8, Math.min(dt / 8, shower.target - shower.amt));
   const ra = shower.amt; rainU.value = ra;
   const mt = S.mist && curP ? curP.mist : 0; mistU.value += (mt - mistU.value) * Math.min(1, dt * .3);
-  for (const m of mistLayers) { m.visible = mistU.value > .01; m.position.x = camera.position.x; m.position.z = camera.position.z; }
+  const mistN = S.preset === 'low' ? 2 : S.preset === 'medium' ? 3 : 4;
+  for (const [mi, m] of mistLayers.entries()) { m.visible = mistU.value > .01 && mi < mistN; m.position.x = camera.position.x; m.position.z = camera.position.z; }
   if (curP) {
     sunL.intensity = curP.li * (1 - .55 * ra); hemi.intensity = curP.hemi * (1 - .2 * ra);
     const dens = curP.fog + mistU.value * .0022 + ra * .0024; scene.fog.density = dens; wMat.uniforms.uFogD.value = dens;
@@ -900,10 +901,10 @@ const raysShader = {
   vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader: `uniform sampler2D tDiffuse;uniform vec2 uSunUv;uniform float uAmt;uniform vec3 uCol;varying vec2 vUv;
   void main(){vec4 base=texture2D(tDiffuse,vUv);if(uAmt<.001){gl_FragColor=base;return;}
-  vec2 d=(uSunUv-vUv)/28.;vec2 p=vUv;float acc=0.,w=1.;
-  for(int i=0;i<28;i++){p+=d;vec3 s=texture2D(tDiffuse,clamp(p,0.,1.)).rgb;acc+=max(dot(s,vec3(.3,.55,.15))-.75,0.)*w;w*=.95;}
+  vec2 d=(uSunUv-vUv)/16.;vec2 p=vUv;float acc=0.,w=1.;
+  for(int i=0;i<16;i++){p+=d;vec3 s=texture2D(tDiffuse,clamp(p,0.,1.)).rgb;acc+=max(dot(s,vec3(.3,.55,.15))-.75,0.)*w;w*=.95;}
   float fall=1.-smoothstep(0.,.9,length((vUv-uSunUv)*vec2(1.6,1.)));
-  gl_FragColor=vec4(base.rgb+uCol*acc*.06*uAmt*fall,base.a);}`
+  gl_FragColor=vec4(base.rgb+uCol*acc*.1*uAmt*fall,base.a);}`
 };
 let composer, bloom = null, builtAA = -1, gradePass = null, raysPass = null;
 function makeComposer() {
@@ -920,15 +921,22 @@ function makeComposer() {
 
 // ================= apply settings =================
 let builtRefr = null, builtShadow = -1;
+let gfxKey = '';
 function apply() {
-  if (builtAA !== S.aa) makeComposer();
-  const dpr = Math.max(.5, Math.min(devicePixelRatio, 2) * S.res);
-  renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
-  composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.getDrawingBufferSize(resU);
-  const rs = S.refl || .25; reflRT.setSize(Math.max(64, resU.x * rs | 0), Math.max(64, resU.y * rs | 0));
-  const fs = S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0));
+  if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
+  // phones get a lower pixel-ratio ceiling per preset: smooth beats sharp
+  const cap = touch ? ({ low: .75, medium: 1, high: 1.25, ultra: 1.5 }[S.preset] || 1) : 2;
+  const dpr = Math.max(.5, Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res);
+  const key = [dpr.toFixed(3), innerWidth, innerHeight, S.refl, S.refr].join('|');
+  if (key !== gfxKey) {
+    gfxKey = key;
+    renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
+    composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.getDrawingBufferSize(resU);
+    const rs = S.refl || .25; reflRT.setSize(Math.max(64, resU.x * rs | 0), Math.max(64, resU.y * rs | 0));
+    const fs = S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0));
+  }
   wMat.uniforms.uReflOn.value = S.refl ? 1 : 0;
   wMat.uniforms.uDetail.value = S.detail;
   const refr = !!S.refr;
@@ -974,7 +982,7 @@ const UI = [
   ['bloom', 'Sun glow', 'seg', [[0, 'Off'], [1, 'On']]],
   ['clouds', 'Clouds', 'seg', [[0, 'Off'], [1, 'On']]],
   ['aa', 'Anti-aliasing', 'seg', [[0, 'Off'], [1, 'On']]],
-  ['autoq', 'Auto quality (keeps it smooth)', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['autoq', 'Auto pick quality (once, at start)', 'seg', [[0, 'Off'], [1, 'On']]],
   ['cine', 'Drifting camera when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['autohide', 'Hide buttons when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['fps', 'Show FPS', 'seg', [[0, 'Off'], [1, 'On']]],
@@ -1240,19 +1248,46 @@ let fpsN = 0, fpsT = 0;
 const _sp = new THREE.Vector3();
 // auto quality: if it stays below ~28 fps, step the preset down quietly (never up, so it doesn't flip-flop)
 let aqT = 0, aqN = 0, aqWait = 8;
-function autoQuality(dt) {
-  if (!S.autoq || !started) return;
-  aqWait -= dt; aqT += dt; aqN++;
-  if (aqT < 4) return;
-  const fps = aqN / aqT; aqT = 0; aqN = 0;
-  if (aqWait > 0 || fps >= 28) return;
-  const order = ['ultra', 'high', 'medium', 'low'], i = order.indexOf(S.preset);
-  const next = i < 0 ? 'medium' : order[i + 1]; if (!next) return;
-  Object.assign(S, PRESETS[next], { preset: next }); apply(); aqWait = 8;
-  const n = $('toast'); n.textContent = 'quality eased to ' + next + ' to keep it smooth'; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 3500);
+let aqSamples = [], aqLocked = false, aqStepped = false, aqLow = 0, aqTime = 0;
+function pickTier(fps) {
+  const order = ['low', 'medium', 'high', 'ultra'];
+  let tier = fps < 26 ? 'low' : fps < 40 ? 'medium' : fps < 55 ? 'high' : 'ultra';
+  const cur = order.indexOf(S.preset); if (cur >= 0 && order.indexOf(tier) > cur) tier = S.preset;   // never raise above what you chose
+  return tier;
 }
+function setTier(tier, note) {
+  if (S.preset === tier) return;
+  Object.assign(S, PRESETS[tier], { preset: tier }); apply();
+  try { localStorage.setItem('cove.tier', tier); } catch (e) {}
+  if (note) { const n = $('toast'); n.textContent = note; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 4000); }
+}
+function autoQuality(dt) {
+  if (!S.autoq || aqStepped) return;
+  aqSamples.push(dt);
+  if (!aqLocked) {
+    // measure ~4 s of frames (start screen + first seconds), skip the first second of shader warm-up
+    aqTime += dt;
+    if (aqTime > 4.5 || (started && aqTime > 2.5)) {
+      const xs = aqSamples.slice(Math.min(20, aqSamples.length >> 2)).sort((a, b) => a - b), med = xs[xs.length >> 1] || 1 / 60;
+      aqLocked = true; aqSamples = [];
+      if (!localStorage.getItem('cove.tier') || S.preset === 'custom') setTier(pickTier(1 / med));
+    }
+    return;
+  }
+  // after locking: only if it stays really low for ~20 s, step down once, quietly
+  if (aqSamples.length >= 60) {
+    const xs = aqSamples.sort((a, b) => a - b), fps = 1 / xs[xs.length >> 1]; aqSamples = [];
+    aqLow = fps < 20 ? aqLow + 1 : 0;
+    if (aqLow >= 20 && started) {
+      const order = ['low', 'medium', 'high', 'ultra'], i = order.indexOf(S.preset);
+      aqStepped = true; if (i > 0) setTier(order[i - 1], 'lowered graphics a little to keep it smooth');
+    }
+  }
+}
+let dtS = 1 / 60;
 function frame() {
-  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime; timeU.value = t;
+  const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
+  autoQuality(raw);
   const sp = step(dt, t);
   worldStep(dt, t);
   acc += dt; let n = 0;
@@ -1278,12 +1313,11 @@ function frame() {
     _sp.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
     const vis = _sp.z < 1 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6 ? 1 : 0;
     raysPass.uniforms.uSunUv.value.set(_sp.x * .5 + .5, _sp.y * .5 + .5);
-    raysPass.uniforms.uAmt.value = vis * (S.bloom ? 1 : 0) * (.25 + mistU.value * 1.1 + rainU.value * .3) * (1 - (curP ? curP.night : 0) * .7);
+    raysPass.uniforms.uAmt.value = vis * (S.bloom && (S.preset === 'high' || S.preset === 'ultra') ? 1 : 0) * (.25 + mistU.value * 1.1 + rainU.value * .3) * (1 - (curP ? curP.night : 0) * .7);
     raysPass.enabled = raysPass.uniforms.uAmt.value > .01;
   }
   composer.render();
   if (S.autohide && started && performance.now() - lastInput > 6000 && $('panel').hidden) document.body.classList.add('idle');
-  autoQuality(dt);
   fpsN++; fpsT += dt; if (fpsT > .5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
   requestAnimationFrame(frame);
 }

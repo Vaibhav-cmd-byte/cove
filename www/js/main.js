@@ -942,9 +942,9 @@ function apply() {
   if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
   $('night').setAttribute('aria-pressed', S.mood === 'night');
   const hv = S.view === 'helm';
-  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
+  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
   for (const b of document.querySelectorAll('#helmui button')) b.setAttribute('aria-pressed', +b.dataset.t === S.helmThr);
-  camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix();
+  if (modes.name !== 'walking') { camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix(); }
   if (started) $('hint').textContent = hv ? 'drag low to turn the wheel · drag high to look around' : (touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise');
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
@@ -1011,9 +1011,9 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
-$('view').onclick = () => { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
+$('view').onclick = () => { if (modes.name === 'walking') { walk.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
 $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
-addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -1313,7 +1313,7 @@ function board(spot) {
 const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board });
 
 modes.register('sailing', {
-  enter() { crew.visible = true; camera.fov = S.view === 'helm' ? 62 : 55; camera.updateProjectionMatrix(); },
+  enter() { crew.visible = true; apply(); },
   update: (dt, t) => { me.x = st.x; me.z = st.z; return step(dt, t); },
 });
 modes.register('walking', {

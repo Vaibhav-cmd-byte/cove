@@ -5,7 +5,16 @@ import * as THREE from 'three';
 export function createWalking(ctx) {
   const { scene, camera, avatar, docks, keys, tj, sound, contextButton, onBoard } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2(), look = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3();
-  let spot = null, hd = 0, camYaw = 0, camPitch = .18, lastStep = 0, surf = 'sand', lookIdle = 0;
+  let spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0;
+  let fp = false; try { fp = localStorage.getItem('cove.walkView') === 'fp'; } catch (e) {}
+  const eu = new THREE.Euler(0, 0, 0, 'YXZ');
+  const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = fp ? 'shoulder view' : 'first person'; };
+  const setFp = on => {
+    fp = on; try { localStorage.setItem('cove.walkView', fp ? 'fp' : 'tp'); } catch (e) {}
+    avatar.head.visible = !fp; camera.fov = fp ? 70 : 58; camera.near = fp ? .08 : .3; camera.updateProjectionMatrix();
+    if (fp) camYaw = hd; else { camT.set(pos.x - Math.sin(camYaw) * 4.3, pos.y + 2.1, pos.z - Math.cos(camYaw) * 4.3); camera.position.copy(camT); camL.set(pos.x, pos.y + 1.45, pos.z); }
+    btn();
+  };
   const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   return {
@@ -16,14 +25,13 @@ export function createWalking(ctx) {
       pos.set(spot.land[0], g ? g.y : .6, spot.land[1]);
       hd = spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0);
       avatar.root.visible = true; avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
-      camera.fov = 58; camera.updateProjectionMatrix();
-      camT.set(pos.x - Math.sin(camYaw) * 4.3, pos.y + 2.1, pos.z - Math.cos(camYaw) * 4.3); camera.position.copy(camT);
-      camL.set(pos.x, pos.y + 1.45, pos.z); camera.lookAt(camL);
+      fpPitch = -.05; setFp(fp); camera.lookAt(camL);
       document.body.classList.add('walk');
     },
-    exit() { avatar.root.visible = false; contextButton.withdraw('board'); document.body.classList.remove('walk'); },
+    get fp() { return fp; }, toggleView() { setFp(!fp); }, syncBtn: btn,
+    exit() { avatar.root.visible = false; avatar.head.visible = true; camera.near = .3; camera.updateProjectionMatrix(); contextButton.withdraw('board'); document.body.classList.remove('walk'); },
     // drag on the right side of the screen
-    lookBy(dx, dy) { camYaw -= dx * .006; camPitch = Math.max(-.25, Math.min(.7, camPitch + dy * .004)); lookIdle = 0; },
+    lookBy(dx, dy) { if (fp) { camYaw -= dx * .0045; fpPitch = Math.max(-1.1, Math.min(1, fpPitch - dy * .0035)); } else { camYaw -= dx * .006; camPitch = Math.max(-.25, Math.min(.7, camPitch + dy * .004)); } lookIdle = 0; },
     update(dt, t) {
       // input relative to the camera
       const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), kz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
@@ -43,19 +51,28 @@ export function createWalking(ctx) {
       else { vel.multiplyScalar(.3); g = docks.groundAt(spot, pos.x, pos.z); }
       if (g) { pos.y += (g.y - pos.y) * Math.min(1, dt * 12); surf = g.surf; }
       const speed = vel.length();
-      if (speed > .15) hd += angTo(hd, Math.atan2(vel.x, vel.y)) * Math.min(1, dt * 7);
+      if (fp) hd += angTo(hd, camYaw) * Math.min(1, dt * 10);
+      else if (speed > .15) hd += angTo(hd, Math.atan2(vel.x, vel.y)) * Math.min(1, dt * 7);
       avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
       const stepPh = avatar.update(dt, t, speed);
       if (speed > .3 && Math.sign(stepPh) !== Math.sign(lastStep)) sound.step && sound.step(surf, speed);
       lastStep = stepPh;
       // camera: over the shoulder, eases behind you as you walk
       lookIdle += dt;
+      if (fp) {
+        // eyes at head height, a soft bob in step with your feet, a little sway when standing
+        const w = Math.min(speed / 1.4, 1); bob += ((Math.abs(stepPh) * .045 - .02) * w - bob) * Math.min(1, dt * 12);
+        const sway = Math.sin(t * 1.5) * .004 * (1 - w);
+        camera.position.set(pos.x + Math.sin(hd) * .14, pos.y + 1.63 + bob + sway, pos.z + Math.cos(hd) * .14);
+        eu.set(fpPitch + Math.sin(t * .7) * .003, camYaw + Math.PI, Math.sin(stepPh * .5) * .006 * w); camera.quaternion.setFromEuler(eu);
+      } else {
       if (speed > .3 && lookIdle > 1.2) camYaw += angTo(camYaw, hd) * Math.min(1, dt * 1.2);
       const dist = 4.3, cy = pos.y + 1.35 + Math.sin(camPitch) * dist;
       camT.set(pos.x - Math.sin(camYaw) * Math.cos(camPitch) * dist + Math.cos(camYaw) * .45, cy, pos.z - Math.cos(camYaw) * Math.cos(camPitch) * dist - Math.sin(camYaw) * .45);
       const floor = ctx.H(camT.x, camT.z) + .5; if (camT.y < floor) camT.y = floor; if (camT.y < .6) camT.y = .6;
       camera.position.lerp(camT, 1 - Math.exp(-dt * 5));
       look.set(pos.x, pos.y + 1.45, pos.z); camL.lerp(look, 1 - Math.exp(-dt * 8)); camera.lookAt(camL);
+      }
       // back to the boat when you're near where you came ashore
       const db = Math.hypot(pos.x - spot.land[0], pos.z - spot.land[1]);
       if (db < 3.2) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');

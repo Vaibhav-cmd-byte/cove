@@ -37,6 +37,10 @@ body{text-transform:lowercase}
 #btns button[aria-pressed=true]{background:rgba(95,224,200,.25);border-color:var(--acc)}
 body.zen #hud,body.zen #spd,body.zen #btns button:not(#zen){opacity:0;pointer-events:none}
 body.zen #zen{opacity:.35}
+#hud,#spd,#btns,#helmui{transition:opacity 1.2s ease}
+body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointer-events:none}
+#toast{position:fixed;left:50%;top:max(70px,env(safe-area-inset-top));transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(10,24,26,.55);color:var(--dim);font-size:13px;opacity:0;transition:opacity .6s;pointer-events:none;z-index:7;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#toast.show{opacity:1}
 #stick{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(10,24,26,.18);pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:4}
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
 </style>
@@ -50,6 +54,7 @@ body.zen #zen{opacity:.35}
 body.zen #helmui{opacity:0;pointer-events:none}
 </style>
 <div id="helmui" hidden><button type="button" data-t="0">stop</button><button type="button" data-t="1">slow</button><button type="button" data-t="2">steady</button></div>
+<div id="toast"></div>
 <div id="spd"><b id="kn">0</b><span>knots</span></div>
 <div id="stick"><div id="knob"></div></div>
 

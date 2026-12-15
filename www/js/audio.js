@@ -11,11 +11,17 @@ export class Sound {
     comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 2.5; comp.attack.value = .03; comp.release.value = .4;
     const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = .5;
     const air = C.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 4500; air.gain.value = -6;
-    this.master = C.createGain(); this.master.connect(hp).connect(air).connect(comp).connect(C.destination);
+    this.master = C.createGain(); this.master.gain.value = 0; this.master.connect(hp).connect(air).connect(comp).connect(C.destination);
     this.eng = C.createGain(); this.nat = C.createGain();
     this.eng.connect(this.master); this.nat.connect(this.master);
     // chill music bus: soft pads + sparse plucks through a warm echo
     this.mus = C.createGain(); this.mus.connect(this.master);
+    // soft hall reverb (generated impulse), shared by the music and distant birds: sounds like it drifts over water
+    const len2 = C.sampleRate * 3.2, ir = C.createBuffer(2, len2, C.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len2; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len2, 3.2); }
+    this.verb = C.createConvolver(); this.verb.buffer = ir; this.verbG = C.createGain(); this.verbG.gain.value = .55;
+    this.verb.connect(this.verbG).connect(this.master); this.mus.connect(this.verb);
+    this.birdSend = C.createGain(); this.birdSend.gain.value = .35; this.birdSend.connect(this.verb);
     this.musIn = C.createGain(); const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = .4;
     const dl = C.createDelay(2); dl.delayTime.value = .62; const fb = C.createGain(); fb.gain.value = .22; const wet = C.createGain(); wet.gain.value = .2;
     const fbLp = C.createBiquadFilter(); fbLp.type = 'lowpass'; fbLp.frequency.value = 900;
@@ -49,7 +55,7 @@ export class Sound {
     // rain: soft hiss + low patter; campfire: warm rumble (crackles are scheduled in update)
     this.rainG = gain(0); loop(this.white).connect(filt('bandpass', 2400, .45)).connect(filt('lowpass', 5000)).connect(this.rainG).connect(this.nat);
     this.rainLo = gain(0); loop(brown).connect(filt('lowpass', 600)).connect(this.rainLo).connect(this.nat);
-    this.fireG = gain(0); loop(brown).connect(filt('lowpass', 380)).connect(this.fireG).connect(this.nat);
+    this.fireG = gain(0); this.firePan = C.createStereoPanner ? C.createStereoPanner() : gain(1); loop(brown).connect(filt('lowpass', 380)).connect(this.fireG).connect(this.firePan).connect(this.nat);
     this.nextDrip = 0; this.nextCrack = 0;
     loop(this.white).connect(filt('bandpass', 5200, 7)).connect(insG).connect(this.nat);
     const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.003);
@@ -74,10 +80,10 @@ export class Sound {
   setVol() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.vol.master, t, .05);
+    this.master.gain.setTargetAtTime(this.vol.master, t, this.fadedIn ? .05 : 1.4); this.fadedIn = true;
     this.eng.gain.setTargetAtTime(this.vol.engine, t, .05);
     this.nat.gain.setTargetAtTime(this.vol.nature, t, .05);
-    this.mus.gain.setTargetAtTime(this.vol.music, t, .05);
+    this.mus.gain.setTargetAtTime(this.vol.music * (1 - .45 * (this.rain || 0)), t, .5);
   }
   suspend() { if (this.ctx) this.ctx.suspend(); }
   resume() { if (this.ctx) this.ctx.resume(); }
@@ -104,7 +110,7 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(vol, start + Math.min(.02, dur * .25));
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     const fl = C.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp;
-    o.connect(fl).connect(g);
+    o.connect(fl).connect(g); if (this.birdSend) g.connect(this.birdSend);
     if (C.createStereoPanner) { const p = C.createStereoPanner(); p.pan.value = pan; g.connect(p).connect(this.nat); } else g.connect(this.nat);
     o.start(start); o.stop(start + dur + .05);
   }
@@ -163,7 +169,7 @@ export class Sound {
   splash(k = 1) { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 700 + Math.random() * 500, 1, .35 * k + .1, .03 * k, Math.random() * 1.2 - .6); this.burst('bandpass', 2200, 1.5, .12, .01 * k, 0, .02); } }
   plop() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(420, 900, t, .12, .03, 0, 3000); this.burst('bandpass', 1400, 1.2, .2, .012, 0, .01); } }
 
-  world(rain, fire) { this.rain = rain; this.fire = fire; }
+  world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }
 
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
   update(speed, thr, waveMotion) {
@@ -197,7 +203,7 @@ export class Sound {
     this.rainG.gain.setTargetAtTime(this.rain * .05, t, .5); this.rainLo.gain.setTargetAtTime(this.rain * .05, t, .5);
     this.fireG.gain.setTargetAtTime(this.fire * .09, t, .3);
     if (this.rain > .15 && t > this.nextDrip) { this.burst('bandpass', 1800 + Math.random() * 3000, 3, .05, .006 + Math.random() * .01 * this.rain, Math.random() * 1.6 - .8); this.nextDrip = t + .03 + Math.random() * .25 / this.rain; }
-    if (this.fire > .02 && t > this.nextCrack) { this.burst('highpass', 1800 + Math.random() * 2500, .8, .03 + Math.random() * .04, .02 + Math.random() * .05 * this.fire, Math.random() * .6 - .3); this.nextCrack = t + .05 + Math.random() * .4; }
+    if (this.fire > .02 && t > this.nextCrack) { this.burst('highpass', 1800 + Math.random() * 2500, .8, .03 + Math.random() * .04, .02 + Math.random() * .05 * this.fire, (this.fpan || 0) * .8 + Math.random() * .2 - .1); this.nextCrack = t + .05 + Math.random() * .4; }
     this.music(t);
   }
 }

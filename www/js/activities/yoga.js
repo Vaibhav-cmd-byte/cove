@@ -21,7 +21,7 @@ export function createYoga({ scene, spot, getMood, onOpen, onClose }) {
   const LIGHT = { sunrise: 'dawn', day: 'dawn', golden: 'gold', dusk: 'gold', night: 'night' };
   function open() {
     if (frame) return; frame = document.createElement('iframe'); frame.id = 'yoga'; frame.title = 'yoga mat'; frame.allow = 'autoplay; fullscreen';
-    frame.src = new URL('../../yoga/index.html', import.meta.url).href + '#cove-' + (LIGHT[getMood()] || 'gold');
+    frame.src = new URL('yoga/index.html', location.href).href + '#cove-' + (LIGHT[getMood()] || 'gold');
     document.body.append(frame); onOpen(); frame.onload = () => frame?.focus();
   }
   function close() { if (!frame) return; const f = frame; frame = null; f.remove(); onClose(); }

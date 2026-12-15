@@ -23,6 +23,12 @@ jobs:
           node-version: 20
       - run: npm install --no-audit --no-fund
       - run: bash scripts/vendor.sh
+      # give the offline cache a fresh name on every deploy so PWA players pick up new code
+      - name: Stamp service worker cache version
+        run: |
+          sed -i -E "s/const CACHE = 'cove-[^']*';/const CACHE = 'cove-${GITHUB_SHA::7}-${{ github.run_number }}';/" www/sw.js
+          grep -q "cove-${GITHUB_SHA::7}-" www/sw.js || { echo "::error::could not stamp sw.js cache name"; exit 1; }
+          grep -o "const CACHE = '[^']*'" www/sw.js
       # skip quietly (no red X) until Pages is switched on: Settings -> Pages -> Source: GitHub Actions
       - id: check
         env:

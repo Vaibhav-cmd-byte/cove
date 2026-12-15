@@ -1,0 +1,64 @@
+// Walking mode: on foot around a dock spot. Joystick (or WASD) walks, the right side looks around,
+// an over-the-shoulder camera follows softly, and the context button offers "back to the boat".
+import * as THREE from 'three';
+
+export function createWalking(ctx) {
+  const { scene, camera, avatar, docks, keys, tj, sound, contextButton, onBoard } = ctx;
+  const pos = new THREE.Vector3(), vel = new THREE.Vector2(), look = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3();
+  let spot = null, hd = 0, camYaw = 0, camPitch = .18, lastStep = 0, surf = 'sand', lookIdle = 0;
+  const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+  return {
+    get pos() { return pos; }, get spot() { return spot; },
+    enter(from, opts) {
+      spot = opts.spot;
+      const g = docks.groundAt(spot, spot.land[0], spot.land[1]);
+      pos.set(spot.land[0], g ? g.y : .6, spot.land[1]);
+      hd = spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0);
+      avatar.root.visible = true; avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
+      camera.fov = 58; camera.updateProjectionMatrix();
+      camT.set(pos.x - Math.sin(camYaw) * 4.3, pos.y + 2.1, pos.z - Math.cos(camYaw) * 4.3); camera.position.copy(camT);
+      camL.set(pos.x, pos.y + 1.45, pos.z); camera.lookAt(camL);
+      document.body.classList.add('walk');
+    },
+    exit() { avatar.root.visible = false; contextButton.withdraw('board'); document.body.classList.remove('walk'); },
+    // drag on the right side of the screen
+    lookBy(dx, dy) { camYaw -= dx * .006; camPitch = Math.max(-.25, Math.min(.7, camPitch + dy * .004)); lookIdle = 0; },
+    update(dt, t) {
+      // input relative to the camera
+      const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), kz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+      let ix = Math.max(-1, Math.min(1, kx + tj.x)), iz = Math.max(-1, Math.min(1, kz + tj.y));
+      const mag = Math.min(1, Math.hypot(ix, iz));
+      const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+      const wx = fx * iz + rx * ix, wz = fz * iz + rz * ix, wl = Math.hypot(wx, wz) || 1;
+      const max = keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4;
+      const tvx = mag > .08 ? wx / wl * max * mag : 0, tvz = mag > .08 ? wz / wl * max * mag : 0;
+      const acc = 1 - Math.exp(-dt * 6); vel.x += (tvx - vel.x) * acc; vel.y += (tvz - vel.y) * acc;
+      // move, sliding along the edge of where you can stand
+      const nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt;
+      let g = docks.groundAt(spot, nx, nz);
+      if (g) { pos.x = nx; pos.z = nz; }
+      else if ((g = docks.groundAt(spot, nx, pos.z))) { pos.x = nx; vel.y *= .5; }
+      else if ((g = docks.groundAt(spot, pos.x, nz))) { pos.z = nz; vel.x *= .5; }
+      else { vel.multiplyScalar(.3); g = docks.groundAt(spot, pos.x, pos.z); }
+      if (g) { pos.y += (g.y - pos.y) * Math.min(1, dt * 12); surf = g.surf; }
+      const speed = vel.length();
+      if (speed > .15) hd += angTo(hd, Math.atan2(vel.x, vel.y)) * Math.min(1, dt * 7);
+      avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
+      const stepPh = avatar.update(dt, t, speed);
+      if (speed > .3 && Math.sign(stepPh) !== Math.sign(lastStep)) sound.step && sound.step(surf, speed);
+      lastStep = stepPh;
+      // camera: over the shoulder, eases behind you as you walk
+      lookIdle += dt;
+      if (speed > .3 && lookIdle > 1.2) camYaw += angTo(camYaw, hd) * Math.min(1, dt * 1.2);
+      const dist = 4.3, cy = pos.y + 1.35 + Math.sin(camPitch) * dist;
+      camT.set(pos.x - Math.sin(camYaw) * Math.cos(camPitch) * dist + Math.cos(camYaw) * .45, cy, pos.z - Math.cos(camYaw) * Math.cos(camPitch) * dist - Math.sin(camYaw) * .45);
+      const floor = ctx.H(camT.x, camT.z) + .5; if (camT.y < floor) camT.y = floor; if (camT.y < .6) camT.y = .6;
+      camera.position.lerp(camT, 1 - Math.exp(-dt * 5));
+      look.set(pos.x, pos.y + 1.45, pos.z); camL.lerp(look, 1 - Math.exp(-dt * 8)); camera.lookAt(camL);
+      // back to the boat when you're near where you came ashore
+      const db = Math.hypot(pos.x - spot.land[0], pos.z - spot.land[1]);
+      if (db < 3.2) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');
+    },
+  };
+}

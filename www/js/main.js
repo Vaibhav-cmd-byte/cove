@@ -13,6 +13,9 @@ import { events } from './core/events.js';
 import { save } from './core/save.js';
 import { modes } from './core/modes.js';
 import { contextButton } from './ui/context-button.js';
+import { createAvatar } from './player/avatar.js';
+import { createWalking } from './modes/walking.js';
+import { createDocks } from './activities/dock.js';
 
 const $ = id => document.getElementById(id);
 
@@ -325,6 +328,9 @@ function findShore(a0, spread, inlandH) {
 }
 const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
 world.deer = findShore(Math.atan2(.35, .94), .5, .9);
+const docks = createDocks({ scene, H, ISLANDS, world, findShore });
+const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
+const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
 
 // ---- family camp ----
 const camp = new THREE.Group(); scene.add(camp);
@@ -535,7 +541,7 @@ $('binoZoom').oninput = e => { bino.zoom = +e.target.value; };
 $('jOpen').onclick = () => { renderJournal(); $('journal').hidden = false; };
 $('jClose').onclick = () => { $('journal').hidden = true; };
 addEventListener('wheel', e => { if (bino.on) { bino.zoom = Math.max(2, Math.min(14, bino.zoom * (e.deltaY > 0 ? .9 : 1.1))); $('binoZoom').value = bino.zoom; } }, { passive: true });
-addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat) setBino(!bino.on); });
+addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat && modes.name === 'sailing') setBino(!bino.on); });
 renderJournal();
 
 const _lp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cr = new THREE.Vector3(); let lurchL = 0, _pv = 0, hintDeer = false;
@@ -599,7 +605,7 @@ function worldStep(dt, t) {
   }
   for (const d of deers) {
     d.g.visible = !!S.deer; if (!S.deer) continue;
-    const bd = Math.hypot(st.x - d.x, st.z - d.z);
+    const bd = Math.hypot(me.x - d.x, me.z - d.z);
     if (bd < 22 && d.state !== 'flee' && d.state !== 'toForest') { d.state = 'flee'; d.alert = 1.5; }
     const watching = bd < 45 && (d.state === 'drink' || d.state === 'graze');
     let tgt = null, sp = 0, neckT = .15, pitchT = 0;
@@ -615,9 +621,9 @@ function worldStep(dt, t) {
     } else d.spd *= Math.exp(-dt * 4);
     d.ph += dt * d.spd * 3.6;
     d.legs.forEach((lg, k) => { lg.rotation.x = Math.sin(d.ph + (k === 0 || k === 3 ? 0 : Math.PI)) * Math.min(.55, d.spd * .5); });
-    if (watching) { neckT = .05; d.hd += (Math.atan2(st.x - d.x, st.z - d.z) - d.hd) * 0; }
+    if (watching) { neckT = .05; d.hd += (Math.atan2(me.x - d.x, me.z - d.z) - d.hd) * 0; }
     d.neck.rotation.x += (neckT - d.neck.rotation.x) * Math.min(1, dt * 2);
-    if (watching) d.head.rotation.y += (Math.max(-1, Math.min(1, Math.atan2(st.x - d.x, st.z - d.z) - d.hd)) - d.head.rotation.y) * Math.min(1, dt * 2); else d.head.rotation.y *= Math.exp(-dt * 2); d.body.rotation.x += (pitchT - d.body.rotation.x) * Math.min(1, dt * 2);
+    if (watching) d.head.rotation.y += (Math.max(-1, Math.min(1, Math.atan2(me.x - d.x, me.z - d.z) - d.hd)) - d.head.rotation.y) * Math.min(1, dt * 2); else d.head.rotation.y *= Math.exp(-dt * 2); d.body.rotation.x += (pitchT - d.body.rotation.x) * Math.min(1, dt * 2);
     d.g.position.set(d.x, Math.max(H(d.x, d.z), -.1), d.z); d.g.rotation.y = d.hd;
   }
   if (!camp.visible) fireLU.value.w = 0;
@@ -1007,7 +1013,7 @@ $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
 $('view').onclick = () => { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
 $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
-addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat) { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -1030,8 +1036,8 @@ const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
   if (bino.on) { pins.set(e.pointerId, [e.clientX, e.clientY]); if (!lookP) lookP = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
-  if (S.view === 'helm' && e.clientY > innerHeight * .55 && !wheelP) { wheelP = { id: e.pointerId, x: e.clientX }; return; }
-  if (S.view !== 'helm' && e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
+  if (S.view === 'helm' && modes.name === 'sailing' && e.clientY > innerHeight * .55 && !wheelP) { wheelP = { id: e.pointerId, x: e.clientX }; return; }
+  if ((S.view !== 'helm' || modes.name !== 'sailing') && e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
     joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; stick.style.display = 'block'; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px';
   } else if (!lookP) lookP = { id: e.pointerId, x: e.clientX, y: e.clientY };
 });
@@ -1046,7 +1052,8 @@ cv.addEventListener('pointermove', e => {
     if (lookP && e.pointerId === lookP.id) { bino.yaw -= (e.clientX - lookP.x) * .005 / bino.zoom * 1.6; bino.pitch = Math.max(-.6, Math.min(.6, bino.pitch - (e.clientY - lookP.y) * .005 / bino.zoom * 1.6)); lookP.x = e.clientX; lookP.y = e.clientY; }
   }
   else if (lookP && e.pointerId === lookP.id) {
-    if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
+    if (modes.name === 'walking') walk.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
+    else if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
     else st.camYaw -= (e.clientX - lookP.x) * .006;
     lookP.x = e.clientX; lookP.y = e.clientY;
   }
@@ -1115,12 +1122,14 @@ const hEu = new THREE.Euler(), hQ = new THREE.Quaternion(), camLook = new THREE.
 function step(dt, t) {
   moodStep(dt); fishStep(dt, t);
   const kT = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .5 : 0), kS = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  const hv = S.view === 'helm';
+  const drive = modes.name === 'sailing' && !st.dock && !st.moored;
+  const hv = S.view === 'helm' && modes.name === 'sailing';
   if (hv && !wheelP) st.wheel *= Math.exp(-.7 * dt);                     // wheel drifts back to centre on its own
   const HT = [0, .3, .62];
   let thr = Math.max(-.5, Math.min(1, kT + tj.y + (hv && !kT ? HT[S.helmThr] : 0))), steer = Math.max(-1, Math.min(1, kS + tj.x + (hv ? st.wheel : 0)));
-  const manual = kT !== 0 || kS !== 0 || tj.x !== 0 || tj.y !== 0 || !!wheelP || (hv && Math.abs(st.wheel) > .05);
-  if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
+  const manual = drive && (kT !== 0 || kS !== 0 || tj.x !== 0 || tj.y !== 0 || !!wheelP || (hv && Math.abs(st.wheel) > .05));
+  if (!drive) { thr = 0; steer = 0; }
+  else if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
   wheelG.rotation.z += (-steer * 2.4 - wheelG.rotation.z) * Math.min(1, dt * 3);
   const boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
   st.thr += (thr - st.thr) * Math.min(1, dt * 3); st.steer += (steer - st.steer) * Math.min(1, dt * 5);
@@ -1140,6 +1149,7 @@ function step(dt, t) {
     }
   }
   const Rr = Math.hypot(st.x, st.z), RM = SS / 2 - 20; if (Rr > RM) { st.x *= RM / Rr; st.z *= RM / Rr; }
+  dockStep(dt);
   const hb = waveH(st.x + nfx * 5, st.z + nfz * 5, t), hs = waveH(st.x - nfx * 5, st.z - nfz * 5, t),
     hp = waveH(st.x + nfz * 1.6, st.z - nfx * 1.6, t), hq = waveH(st.x - nfz * 1.6, st.z + nfx * 1.6, t);
   const sp = Math.hypot(st.vx, st.vz), spN = sp * 1.55;
@@ -1150,7 +1160,7 @@ function step(dt, t) {
   boat.position.set(st.x, st.y, st.z); boat.rotation.set(st.pitch, st.hd, st.roll, 'YXZ');
   boatU.set(st.x, st.z, nfx, nfz);
   // angler: calm idle (breathing, looking around, rod bob)
-  updateAngler(t);
+  if (crew.visible) updateAngler(t);
   // spray
   if (sp > 3) {
     const n = Math.min(6, (sp - 3) * 1.1) | 0;
@@ -1176,6 +1186,7 @@ function step(dt, t) {
   }
   // camera
   if (window.__camOverride) { const c = window.__camOverride; camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); }
+  else if (modes.name !== 'sailing') { /* the walking camera is driven by its mode */ }
   else if (bino.on) {
     camera.position.set(st.x + Math.sin(st.hd) * 2.2, st.y + 4.4, st.z + Math.cos(st.hd) * 2.2);
     camera.rotation.set(bino.pitch + Math.sin(t * .8) * .0015 / bino.zoom * 4, bino.yaw + Math.PI + Math.sin(t * .6) * .002 / bino.zoom * 4, 0, 'YXZ');
@@ -1264,7 +1275,53 @@ function autoQuality(dt) {
     }
   }
 }
-modes.register('sailing', { update: (dt, t) => step(dt, t) });
+// ---- docking, going ashore, boarding ----
+const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+function fadeThen(fn) {
+  const f = $('fade'); f.classList.add('on');
+  setTimeout(() => { fn(); setTimeout(() => f.classList.remove('on'), 120); }, 650);
+}
+function startDock(spot) {
+  if (st.dock || st.moored) return;
+  contextButton.withdraw('dock'); if (bino.on) setBino(false);
+  if (S.cruise) { S.cruise = 0; apply(); }
+  st.dock = { spot, t: 0, dur: 5, x0: st.x, z0: st.z, h0: st.hd, dh: angTo(st.hd, spot.hd), bumped: false };
+  events.emit && events.emit('dock:start', spot.id);
+}
+function dockStep(dt) {
+  if (st.dock) {
+    const d = st.dock; d.t += dt; const u = Math.min(1, d.t / d.dur), e = u * u * (3 - 2 * u);
+    st.x = d.x0 + (d.spot.moor[0] - d.x0) * e; st.z = d.z0 + (d.spot.moor[1] - d.z0) * e; st.hd = d.h0 + d.dh * e;
+    st.vx = st.vz = 0;
+    if (u > .93 && !d.bumped) { d.bumped = true; sound.thump && sound.thump(); }
+    if (u >= 1 && !d.leaving) { d.leaving = true; fadeThen(() => { st.moored = d.spot; st.dock = null; modes.set('walking', { spot: d.spot }); }); }
+  } else if (st.moored) {
+    const m = st.moored; st.x = m.moor[0]; st.z = m.moor[1]; st.hd = m.hd; st.vx = st.vz = 0;
+  } else if (modes.name === 'sailing' && started) {
+    // offer to tie up when drifting slowly near a dock spot
+    let best = null, bd = 34; for (const s of docks.spots) { const dd = Math.hypot(st.x - s.moor[0], st.z - s.moor[1]); if (dd < bd) { bd = dd; best = s; } }
+    if (best && Math.hypot(st.vx, st.vz) < 5) contextButton.offer('dock', 'tie up · ' + best.name, () => startDock(best), 1); else contextButton.withdraw('dock');
+  }
+}
+function board(spot) {
+  fadeThen(() => {
+    modes.set('sailing'); st.moored = null;
+    st.hd = spot.hd + Math.PI; st.x -= spot.dir[0] * 4; st.z -= spot.dir[1] * 4; st.camYaw = 0; st.thr = 0;
+    camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
+  });
+}
+const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board });
+
+modes.register('sailing', {
+  enter() { crew.visible = true; camera.fov = S.view === 'helm' ? 62 : 55; camera.updateProjectionMatrix(); },
+  update: (dt, t) => { me.x = st.x; me.z = st.z; return step(dt, t); },
+});
+modes.register('walking', {
+  enter(from, o) { crew.visible = false; walk.enter(from, o); },
+  exit() { walk.exit(); },
+  update(dt, t) { const sp = step(dt, t); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; return sp; },
+});
+window.__dock = { docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 function frame() {

@@ -1,0 +1,73 @@
+// The player character: a low-poly angler built from jointed parts (a puppet rig), animated in code.
+// Faces +Z. Feet at the group's origin. About 1.75 m tall.
+import * as THREE from 'three';
+
+export function createAvatar() {
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .85 });
+  const skin = M(0xc68b66), shirt = M(0xe9e2d2), pants = M(0x46505e), straw = M(0xd8b46a), band = M(0x9c4a3a), sandal = M(0x5a3d28), hair = M(0x241a14);
+  const joint = (parent, x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); parent.add(j); return j; };
+  // a capsule hanging down (or up) from a joint
+  const seg = (parent, len, r, mat, up = false) => {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(.01, len - 2 * r), 4, 10), mat);
+    m.position.y = up ? len / 2 : -len / 2; m.castShadow = true; parent.add(m); return m;
+  };
+  const root = new THREE.Group();
+  const hips = joint(root, 0, .95, 0);
+  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(.16, 12, 8), pants); pelvis.scale.set(1.05, .7, .8); pelvis.castShadow = true; hips.add(pelvis);
+  const spine = joint(hips, 0, .04, 0);
+  seg(spine, .52, .17, shirt, true).scale.set(1.05, 1, .78);
+  const chest = joint(spine, 0, .44, 0);
+  const neck = joint(chest, 0, .07, 0); seg(neck, .1, .05, skin, true);
+  const head = joint(neck, 0, .17, 0);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(.115, 16, 12), skin); skull.scale.set(.95, 1.05, 1); skull.castShadow = true; head.add(skull);
+  const hr = new THREE.Mesh(new THREE.SphereGeometry(.12, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.2), hair); hr.position.set(0, .01, -.01); hr.rotation.x = -.3; head.add(hr);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(.02, .05, 5), skin); nose.rotation.x = Math.PI / 2; nose.position.set(0, -.01, .115); head.add(nose);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(.3, .32, .02, 22), straw); brim.position.y = .08; brim.rotation.x = .06; brim.castShadow = true; head.add(brim);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(.12, .14, .13, 18), straw); crown.position.y = .15; crown.castShadow = true; head.add(crown);
+  const rib = new THREE.Mesh(new THREE.CylinderGeometry(.142, .142, .035, 18), band); rib.position.y = .11; head.add(rib);
+  const arms = [], legs = [];
+  for (const s of [-1, 1]) {
+    const sh = joint(chest, s * .22, -.02, 0); seg(sh, .3, .058, shirt);
+    const el = joint(sh, 0, -.3, 0); seg(el, .27, .048, skin);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(.052, 10, 8), skin); hand.position.y = -.3; hand.scale.set(.85, 1.1, .7); el.add(hand);
+    arms.push({ s, sh, el, hand });
+    const th = joint(hips, s * .1, -.03, 0); seg(th, .45, .078, pants);
+    const kn = joint(th, 0, -.45, 0); seg(kn, .42, .064, pants);
+    const ft = joint(kn, 0, -.43, 0);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(.1, .05, .23), sandal); foot.position.set(0, -.015, .055); foot.castShadow = true; ft.add(foot);
+    legs.push({ s, th, kn, ft });
+  }
+  root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+
+  let ph = 0, lookT = 0;
+  const lerp = (a, b, k) => a + (b - a) * k;
+  // speed in m/s; t = time in s
+  function update(dt, t, speed) {
+    const w = Math.min(speed / 1.4, 1), k = Math.min(1, dt * 10);
+    ph += dt * (1.2 + speed * 3.2) * (w > .02 ? 1 : 0);
+    const breathe = Math.sin(t * 1.5);
+    for (const L of legs) {
+      const p = ph + (L.s > 0 ? Math.PI : 0);
+      L.th.rotation.x = lerp(L.th.rotation.x, Math.sin(p) * .5 * w, k);
+      L.kn.rotation.x = lerp(L.kn.rotation.x, Math.max(0, Math.sin(p + 1.3)) * .85 * w + .04, k);
+      L.ft.rotation.x = lerp(L.ft.rotation.x, -Math.max(0, Math.sin(p + .3)) * .3 * w, k);
+    }
+    for (const A of arms) {
+      const p = ph + (A.s > 0 ? 0 : Math.PI);
+      A.sh.rotation.x = lerp(A.sh.rotation.x, Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), k);
+      A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * (.07 + .02 * breathe * (1 - w)), k);
+      A.el.rotation.x = lerp(A.el.rotation.x, -.18 - .25 * w, k);
+    }
+    hips.position.y = .95 - Math.abs(Math.cos(ph)) * .035 * w + breathe * .004;
+    hips.rotation.y = Math.sin(ph) * .06 * w;
+    spine.rotation.y = -Math.sin(ph) * .1 * w;
+    spine.rotation.x = lerp(spine.rotation.x, .04 * w, k);
+    chest.scale.set(1 + breathe * .012, 1, 1 + breathe * .018);
+    // idle: the head looks around now and then
+    lookT += dt;
+    head.rotation.y = lerp(head.rotation.y, (1 - w) * Math.sin(t * .23) * .5, Math.min(1, dt * 2));
+    head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08, Math.min(1, dt * 2));
+    return Math.sin(ph); // footstep phase
+  }
+  return { root, hips, spine, chest, head, arms, legs, update };
+}

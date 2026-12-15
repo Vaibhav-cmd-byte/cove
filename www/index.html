@@ -20,6 +20,9 @@ canvas{display:block;touch-action:none;position:fixed;inset:0;width:100%;height:
 button{font:500 13px "Red Hat Text",sans-serif;color:var(--ink);cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#fade{position:fixed;inset:0;background:#06080c;opacity:0;pointer-events:none;transition:opacity .6s ease;z-index:40}
+#fade.on{opacity:1}
+body.walk #spd,body.walk #view,body.walk #cruise,body.walk #motor,body.walk #binoBtn,body.walk #helmui{display:none!important}
 </style>
 </head>
 <body>
@@ -54,6 +57,7 @@ body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointe
 body.zen #helmui{opacity:0;pointer-events:none}
 </style>
 <div id="helmui" hidden><button type="button" data-t="0">stop</button><button type="button" data-t="1">slow</button><button type="button" data-t="2">steady</button></div>
+<div id="fade"></div>
 <div id="toast"></div>
 <style>
 #ctx{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 76px);min-width:84px;min-height:84px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.1);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;z-index:5;animation:breathe 4.5s ease-in-out infinite}
@@ -159,7 +163,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
   <span id="golabel">loading…</span>
   <div id="startNote" hidden role="status"></div>
   <button id="inst" type="button" hidden>install app</button>
-  <div id="keys">headphones on. hold the left side to drive, drag the right side to look. or tap cruise and let it float you around.</div>
+  <div id="keys">headphones on. hold the left side to drive, drag the right side to look. or tap cruise and let it float you around. drift slowly near a shore to tie up and walk.</div>
 </div></div>
 <div id="err"></div>
 

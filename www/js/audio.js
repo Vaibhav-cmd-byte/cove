@@ -170,6 +170,17 @@ export class Sound {
   chime() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(784, 790, t, .9, .025, 0, 4000); this.tone(1175, 1180, t + .12, 1.1, .02, 0, 4000); } }
   plop() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(420, 900, t, .12, .03, 0, 3000); this.burst('bandpass', 1400, 1.2, .2, .012, 0, .01); } }
 
+  // footsteps: wood (jetty), sand, grass
+  step(surf = 'sand', speed = 1.4) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const v = .6 + Math.min(speed / 2.4, 1) * .5, pan = Math.random() * .3 - .15, r = 1 + Math.random() * .12 - .06;
+    if (surf === 'wood') { const t = this.ctx.currentTime; this.tone(110 * r, 80 * r, t, .09, .03 * v, pan, 900); this.burst('bandpass', 900 * r, 2.5, .05, .012 * v, pan); }
+    else if (surf === 'sand') { this.burst('lowpass', 900 * r, .7, .13, .02 * v, pan); this.burst('bandpass', 3200 * r, .8, .06, .004 * v, pan, .02); }
+    else { this.burst('bandpass', 2200 * r, .6, .11, .011 * v, pan); this.burst('highpass', 4500, .5, .07, .004 * v, pan, .03); }
+  }
+  // the hull bumping softly against wood
+  thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
+
   world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }
 
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)

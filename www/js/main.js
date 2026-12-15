@@ -21,6 +21,8 @@ import { createSitting } from './modes/sitting.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
+import { createYoga } from './activities/yoga.js';
+import { ABOVE, aboveWater, tileGrid, splitInstances, createDynRes } from './core/perf.js';
 
 const $ = id => document.getElementById(id);
 
@@ -32,7 +34,7 @@ const PRESETS = {
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, cine: 1, autohide: 1 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, dyn: 1, cine: 1, autohide: 1 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
 const saveSettings = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
@@ -43,7 +45,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .3, 6000);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .3, 6000); camera.layers.enable(ABOVE);
 const HOR = new THREE.Color(.60, .68, .72), ZEN = new THREE.Color(.20, .36, .58), SUNC = new THREE.Color(1, .9, .74);
 const SUN = new THREE.Vector3(.32, .27, -.9).normalize();
 scene.fog = new THREE.FogExp2(HOR.clone(), .0023);
@@ -169,7 +171,7 @@ float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){f
   totalEmissiveRadiance+=vec3(.8,1.,.9)*clamp(cs,0.,1.)*.55*(1.-uNight*.9)*exp(-dep*.22)*smoothstep(0.,.6,dep);
   diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.75,.68),smoothstep(0.,5.,dep)*uBedTint);}}`);
 };
-const terrain = new THREE.Mesh(tg, tMat); terrain.receiveShadow = true; scene.add(terrain);
+const terrain = tileGrid(tg, tMat, 320, 10); scene.add(terrain);
 
 // ================= trees, rocks =================
 const forest = [];
@@ -206,7 +208,7 @@ const forest = [];
   };
   for (const [cx, cz, r] of ISLANDS) for (let i = 0; i < 260; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d); }
   for (let i = 0; i < 16000 && np + nb < 2 * N - 10; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
-  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; m.count = n; scene.add(m); forest.push(m); }
+  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 190)) { scene.add(aboveWater(part)); forest.push(part); } }
 
   // shoreline boulders
   const rockG = new THREE.DodecahedronGeometry(1, 1); { const p = rockG.attributes.position;
@@ -250,7 +252,7 @@ const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: .6
     }
   }
   pads.receiveShadow = true;
-  for (const [m, n] of [[pads, np], [lotus, nl]]) { m.userData.full = n; m.count = n; scene.add(m); forest.push(m); }
+  for (const [m, n] of [[pads, np], [lotus, nl]]) { m.userData.full = n; m.count = n; scene.add(aboveWater(m)); forest.push(m); }
 }
 // soft round glow sprite for points (motes, fireflies, spray)
 const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
@@ -345,7 +347,15 @@ let carry = 0, hintWood = false;
 function toast(msg, ms = 4500) { const n = $('toast'); n.textContent = msg; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), ms); }
 const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => sound, toast });
 const nearWater = { ok: false, x: 0, z: 0 };
+let paused = false;   // true while the yoga mat is open: Cove draws nothing
+const yoga = createYoga({ scene, spot: homeSpot, getMood: () => S.mood,
+  onOpen: () => { paused = true; $('panel').hidden = true; for (const k in keys) keys[k] = 0; sound.suspend(); },
+  onClose: () => { if (!paused) return; paused = false; clock.getDelta(); poke(); if (started) sound.resume(); requestAnimationFrame(frame); } });
+$('yogaB').onclick = () => { if (started) yoga.open(); };
+window.__coveBack = () => yoga.back();   // called by the Android back button
+addEventListener('keydown', e => { if (e.code === 'Escape') yoga.back(); });
 homeSpot.acts = [
+  yoga.act,
   ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 }),
   { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
   { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle', run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
@@ -723,7 +733,7 @@ simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), simMat));
 // ================= reflection + refraction targets =================
 const reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 const refrRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-const mirrorCam = new THREE.PerspectiveCamera(), mirrorVP = new THREE.Matrix4();
+const mirrorCam = new THREE.PerspectiveCamera(); mirrorCam.layers.enable(ABOVE); const mirrorVP = new THREE.Matrix4();
 const clip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), .35)];
 const resU = new THREE.Vector2(1, 1);
 
@@ -951,13 +961,14 @@ function makeComposer() {
 
 // ================= apply settings =================
 let builtRefr = null, builtShadow = -1;
+const dyn = createDynRes(() => apply(), { max: touch ? 1.25 : 1 });
 let gfxKey = '';
 function apply() {
   if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
   // phones get a lower pixel-ratio ceiling per preset: smooth beats sharp
   const cap = touch ? ({ low: .75, medium: 1, high: 1.25, ultra: 1.5 }[S.preset] || 1) : 2;
-  const dpr = Math.max(.5, Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res);
-  const key = [dpr.toFixed(3), innerWidth, innerHeight, S.refl, S.refr].join('|');
+  const dpr = Math.max(.5, Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res * (S.dyn ? dyn.k : 1));
+  const key = [dpr.toFixed(3), S.aa, innerWidth, innerHeight, S.refl, S.refr].join('|');
   if (key !== gfxKey) {
     gfxKey = key;
     renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
@@ -1013,6 +1024,7 @@ const UI = [
   ['clouds', 'Clouds', 'seg', [[0, 'Off'], [1, 'On']]],
   ['aa', 'Anti-aliasing', 'seg', [[0, 'Off'], [1, 'On']]],
   ['autoq', 'Auto pick quality (once, at start)', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['dyn', 'Keep it smooth (auto sharpness)', 'seg', [[0, 'Off'], [1, 'On']]],
   ['cine', 'Drifting camera when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['autohide', 'Hide buttons when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['fps', 'Show FPS', 'seg', [[0, 'Off'], [1, 'On']]],
@@ -1040,7 +1052,7 @@ function markCustom() { const p = PRESETS[S.preset]; if (p && Object.keys(p).som
 $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
-  if (k === 'preset') Object.assign(S, PRESETS[v], { preset: v }); else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'cine', 'autohide', 'fps'].includes(k)) markCustom(); }
+  if (k === 'preset') { dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps'].includes(k)) markCustom(); }
   apply(); renderUI();
 });
 $('rows').addEventListener('input', e => {
@@ -1114,7 +1126,7 @@ const up = e => {
   if (!bino.on && tapStart && e.pointerId === tapStart.id && !(joy && e.pointerId === joy.id) && performance.now() - tapStart.t < 350 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10) tapWater(e.clientX, e.clientY);
   tapStart = null; if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; if (wheelP && e.pointerId === wheelP.id) wheelP = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-document.addEventListener('visibilitychange', () => { document.hidden ? sound.suspend() : sound.resume(); });
+document.addEventListener('visibilitychange', () => { document.hidden || paused ? sound.suspend() : sound.resume(); });
 
 // ================= simulation step =================
 const clock = new THREE.Clock(); let acc = 0;
@@ -1293,7 +1305,7 @@ function pickTier(fps) {
 }
 function setTier(tier, note) {
   if (S.preset === tier) return;
-  Object.assign(S, PRESETS[tier], { preset: tier }); apply();
+  dyn.reset(); Object.assign(S, PRESETS[tier], { preset: tier }); apply();
   try { localStorage.setItem('cove.tier', tier); } catch (e) {}
   if (note) { const n = $('toast'); n.textContent = note; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 4000); }
 }
@@ -1390,9 +1402,11 @@ modes.register('sitting', {
 window.__dock = { sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
+let frameN = 0;
 function frame() {
+  if (paused) return;
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
-  autoQuality(raw);
+  autoQuality(raw); if (S.dyn && started && (aqLocked || !S.autoq)) dyn.sample(raw);
   const sp = modes.update(dt, t);
   worldStep(dt, t);
   acc += dt; let n = 0;
@@ -1403,16 +1417,21 @@ function frame() {
     renderer.setRenderTarget(simB); renderer.render(simScene, simCam); const tmp = simA; simA = simB; simB = tmp;
   }
   wMat.uniforms.uSim.value = simA.texture;
-  renderer.shadowMap.needsUpdate = true;
+  // the mirror image and the sun's shadows take turns, except on ultra: each refreshes every other frame.
+  // the mirror keeps the matrix it was drawn with, so it stays lined up with the water in between.
+  const every = S.preset === 'ultra' || frameN < 4, mirrorNow = every || frameN % 2 === 0, shadowNow = every || frameN % 2 === 1 || !S.refl; frameN++;
+  renderer.shadowMap.needsUpdate = shadowNow && mirrorNow && !!S.refl;
   water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
-  if (S.refl) {
+  if (S.refl && mirrorNow) {
     mirrorCam.fov = camera.fov; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
     mirrorCam.lookAt(camera.position.x + v3.x, -(camera.position.y + v3.y), camera.position.z + v3.z); mirrorCam.updateMatrixWorld();
     mirrorVP.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
     renderer.clippingPlanes = clip; renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.clippingPlanes = [];
   }
-  if (S.refr) { renderer.setRenderTarget(refrRT); renderer.render(scene, camera); }
+  // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
+  if (S.refr) { camera.layers.disable(ABOVE); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); }
+  if (shadowNow && !(mirrorNow && S.refl)) renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(null); water.visible = true; spray.visible = true; brew.fpMug.visible = fpV;
   if (raysPass) {
     _sp.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
@@ -1448,6 +1467,7 @@ go.onclick = () => {
   const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
   $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
 };
+for (const o of [homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
 let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('inst').hidden = false; });
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };

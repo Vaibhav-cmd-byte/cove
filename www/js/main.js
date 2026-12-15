@@ -1303,4 +1303,23 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e;
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
+// ---- live status from the host: "update in progress" notes and "fresh update ready" (browser only) ----
+const myBuild = (import.meta.url.match(/@([0-9a-f]{7,40})\//) || [])[1] || null;
+function showStatus(j) {
+  const n = $('notice'), sn = $('startNote');
+  const mins = j.eta ? Math.round((new Date(j.eta) - Date.now()) / 60000) : null;
+  const when = mins == null ? '' : mins > 1 ? ' · back to normal in about ' + mins + ' min' : ' · any minute now';
+  if (j.state === 'updating' || j.state === 'maintenance') {
+    const msg = (j.message || 'a small update is on its way') + when + (j.state === 'updating' ? '. keep sailing, nothing will break' : '. come back a little later');
+    n.textContent = msg; n.dataset.kind = 'upd'; n.hidden = false; n.onclick = null; if (sn) { sn.textContent = msg; sn.hidden = false; }
+  } else if (j.build && myBuild && !j.build.startsWith(myBuild) && !myBuild.startsWith(j.build)) {
+    n.textContent = 'a fresh update is ready · tap to refresh'; n.dataset.kind = 'fresh'; n.hidden = false; n.onclick = () => location.reload(); if (sn) sn.hidden = true;
+  } else { n.hidden = true; if (sn) sn.hidden = true; }
+}
+async function checkStatus() {
+  if (window.Capacitor || location.protocol === 'file:') return;
+  try { const r = await fetch(new URL('status.json', location.href).href + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) showStatus(await r.json()); } catch (e) {}
+}
+checkStatus(); setInterval(() => { if (!document.hidden) checkStatus(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStatus(); });
 window.__aim = (x, y, z, zoom) => { const ex = st.x + Math.sin(st.hd) * 2.2, ey = st.y + 4.4, ez = st.z + Math.cos(st.hd) * 2.2; bino.yaw = Math.atan2(x - ex, z - ez); bino.pitch = Math.atan2(y - ey, Math.hypot(x - ex, z - ez)); if (zoom) bino.zoom = zoom; };

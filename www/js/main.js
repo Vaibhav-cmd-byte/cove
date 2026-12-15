@@ -18,6 +18,8 @@ import { createWalking } from './modes/walking.js';
 import { createDocks } from './activities/dock.js';
 import { createHomeCamp } from './activities/home-camp.js';
 import { createSitting } from './modes/sitting.js';
+import { createCampfire } from './activities/campfire.js';
+import { createFirewood } from './activities/firewood.js';
 
 const $ = id => document.getElementById(id);
 
@@ -336,7 +338,23 @@ const docks = createDocks({ scene, H, ISLANDS, world, findShore });
 const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
 const homeSpot = docks.spots[0], homeCamp = createHomeCamp({ scene, H, spot: homeSpot });
 homeSpot.blocks = homeCamp.blocks;
-homeSpot.acts = [{ id: 'sit', label: 'sit down', x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) }];
+const campfire = createCampfire({ parent: scene, at: homeCamp.fire, dotTex });
+const firewood = createFirewood({ scene, H, spot: homeSpot });
+let carry = 0, hintWood = false;
+function toast(msg, ms = 4500) { const n = $('toast'); n.textContent = msg; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), ms); }
+homeSpot.acts = [
+  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
+  { id: 'fire', pri: 4, x: homeCamp.fire[0], z: homeCamp.fire[2], r: 2.1,
+    label: () => carry ? 'add wood' : 'light fire',
+    on: () => carry ? campfire.room > 0 : campfire.st.wood > 0 && !campfire.st.lit,
+    run: () => {
+      if (carry) { const n = campfire.addWood(carry); carry -= n; avatar.setCarry(carry); sound.pick && sound.pick(); if (!campfire.st.lit) toast(campfire.st.wood >= 3 ? 'that\'s a good little stack. light it when you\'re ready' : 'a few more sticks would help'); }
+      else if (campfire.light()) { sound.strike && sound.strike(); toast('it catches. sit a while'); }
+    } },
+  ...firewood.sticks.map((s, i) => ({ id: 'stick' + i, pri: 3, get x() { return s.x; }, get z() { return s.z; }, r: 1.6,
+    label: 'pick up stick', on: () => s.mesh.visible && carry < 3,
+    run: () => { firewood.take(s); carry++; avatar.setCarry(carry); sound.pick && sound.pick(); if (carry === 3) toast('arms full. take them to the fire ring'); } })),
+];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
 
 // ---- family camp ----
@@ -590,7 +608,9 @@ function worldStep(dt, t) {
     rainGeo.attributes.position.needsUpdate = true;
   }
   camp.visible = !!S.camp;
-  let fireVol = 0;
+  let fireVol = 0, firePanPos = camp.position;
+  firewood.update(dt, me.x, me.z);
+  const hk = campfire.update(dt, t, curP ? curP.night : 0, ra);
   if (camp.visible) {
     const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
     fire.light.intensity = (6 + 2.5 * Math.sin(t * 9.3) + 1.5 * Math.sin(t * 23.1)) * glowK * (1 - .4 * ra);
@@ -635,8 +655,13 @@ function worldStep(dt, t) {
     d.g.position.set(d.x, Math.max(H(d.x, d.z), -.1), d.z); d.g.rotation.y = d.hd;
   }
   if (!camp.visible) fireLU.value.w = 0;
+  if (hk > .03) {   // your own fire: light on the water and its crackle, when it's the nearer one
+    const hp = campfire.group.position, dh = hp.distanceTo(camera.position), nk = curP ? curP.night : 0;
+    if (!camp.visible || dh < camp.position.distanceTo(camera.position)) fireLU.value.set(hp.x, hp.y + .6, hp.z, (.15 + nk * 1.2) * hk * (1 - ra * .5));
+    const hv = hk * Math.max(0, 1 - dh / 90) ** 2; if (hv > fireVol) { fireVol = hv; firePanPos = hp; }
+  }
   lantern.light.getWorldPosition(_lp); lanLU.value.set(_lp.x, _lp.y, _lp.z, curP ? curP.lan / 7 : 0);
-  camera.getWorldDirection(_cd); _cr.crossVectors(_cd, camera.up).normalize(); _lp.copy(camp.position).sub(camera.position).normalize();
+  camera.getWorldDirection(_cd); _cr.crossVectors(_cd, camera.up).normalize(); _lp.copy(firePanPos).sub(camera.position).normalize();
   // lantern swings against the boat's motion
   lantern.pivot.rotation.z += ((-st.roll * 1.6 + Math.sin(t * 1.3) * .05) - lantern.pivot.rotation.z) * Math.min(1, dt * 3);
   lantern.pivot.rotation.x += ((-st.pitch * 1.6 + lurchL * .6 + Math.sin(t * 1.1 + 1) * .04) - lantern.pivot.rotation.x) * Math.min(1, dt * 3);
@@ -1303,7 +1328,7 @@ function dockStep(dt) {
     st.x = d.x0 + (d.spot.moor[0] - d.x0) * e; st.z = d.z0 + (d.spot.moor[1] - d.z0) * e; st.hd = d.h0 + d.dh * e;
     st.vx = st.vz = 0;
     if (u > .93 && !d.bumped) { d.bumped = true; sound.thump && sound.thump(); }
-    if (u >= 1 && !d.leaving) { d.leaving = true; fadeThen(() => { st.moored = d.spot; st.dock = null; modes.set('walking', { spot: d.spot }); }); }
+    if (u >= 1 && !d.leaving) { d.leaving = true; fadeThen(() => { st.moored = d.spot; st.dock = null; modes.set('walking', { spot: d.spot }); if (d.spot.id === 'home' && !hintWood && !campfire.st.lit) { hintWood = true; setTimeout(() => toast('home. fallen sticks lie in the trees behind the tent', 6000), 900); } }); }
   } else if (st.moored) {
     const m = st.moored; st.x = m.moor[0]; st.z = m.moor[1]; st.hd = m.hd; st.vx = st.vz = 0;
   } else if (modes.name === 'sailing' && started) {
@@ -1348,7 +1373,7 @@ modes.register('sitting', {
   exit(to) { sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
   update(dt, t) { const sp = step(dt, t); sit.update(dt, t); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
 });
-window.__dock = { sit, homeCamp, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+window.__dock = { sit, homeCamp, campfire, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 function frame() {

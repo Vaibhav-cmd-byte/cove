@@ -77,7 +77,10 @@ export function createWalking(ctx) {
       const db = Math.hypot(pos.x - spot.land[0], pos.z - spot.land[1]);
       if (db < 3.2) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');
       // things to do here (sit on the log, ...): offered when you're close
-      for (const a of spot.acts || []) { if (Math.hypot(pos.x - a.x, pos.z - a.z) < a.r) contextButton.offer(a.id, a.label, a.run, 3); else contextButton.withdraw(a.id); }
+      let best = null, bd = 1e9;
+      for (const a of spot.acts || []) { const d = Math.hypot(pos.x - a.x, pos.z - a.z); if (d < a.r && (!a.on || a.on()) && d - (a.pri || 3) * 2 < bd) { bd = d - (a.pri || 3) * 2; best = a; } }
+      for (const a of spot.acts || []) if (a !== best) contextButton.withdraw(a.id);
+      if (best) contextButton.offer(best.id, typeof best.label === 'function' ? best.label() : best.label, best.run, 3);
     },
   };
 }

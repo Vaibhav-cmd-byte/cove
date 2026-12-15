@@ -178,6 +178,10 @@ export class Sound {
     else if (surf === 'sand') { this.burst('lowpass', 900 * r, .7, .13, .02 * v, pan); this.burst('bandpass', 3200 * r, .8, .06, .004 * v, pan, .02); }
     else { this.burst('bandpass', 2200 * r, .6, .11, .011 * v, pan); this.burst('highpass', 4500, .5, .07, .004 * v, pan, .03); }
   }
+  // picking up / setting down sticks
+  pick() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(320, 260, t, .06, .02, 0, 1800); this.tone(410, 330, t + .07, .05, .015, .1, 1800); this.burst('bandpass', 1500, 1.5, .12, .008, 0, .02); } }
+  // a match strike, then the fire catching
+  strike() { if (this.ctx && this.ctx.state === 'running') { this.burst('highpass', 2500, .7, .18, .03, 0); this.burst('bandpass', 900, .6, 1.6, .02, 0, .25); this.burst('lowpass', 500, .5, 2.2, .025, 0, .5); } }
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 

@@ -37,6 +37,11 @@ export function createAvatar() {
     const foot = new THREE.Mesh(new THREE.BoxGeometry(.1, .05, .23), sandal); foot.position.set(0, -.015, .055); foot.castShadow = true; ft.add(foot);
     legs.push({ s, th, kn, ft });
   }
+  // an armful of sticks, held against the chest
+  const bundle = new THREE.Group(); bundle.position.set(0, .12, .24); chest.add(bundle);
+  const bm = M(0x6a4b33), bsticks = [];
+  for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .9, 6), bm); b.rotation.z = Math.PI / 2 + (i - 1) * .12; b.position.set((i - 1) * .03, i * .065, (i % 2) * .04); b.castShadow = true; b.visible = false; bundle.add(b); bsticks.push(b); }
+  let carryN = 0;
   root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
 
   let ph = 0, sitK = 0;
@@ -54,11 +59,14 @@ export function createAvatar() {
       L.kn.rotation.x = lerp(L.kn.rotation.x, lerp(Math.max(0, Math.sin(p + 1.3)) * .85 * w + .04, 1.4, S), k);
       L.ft.rotation.x = lerp(L.ft.rotation.x, lerp(-Math.max(0, Math.sin(p + .3)) * .3 * w, .05, S), k);
     }
+    const C = carryN > 0 ? 1 : 0;
     for (const A of arms) {
       const p = ph + (A.s > 0 ? 0 : Math.PI);
-      A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), -.75 + Math.sin(t * .5 + A.s) * .02, S), k);
-      A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * lerp(.07 + .02 * breathe * (1 - w), .12, S), k);
-      A.el.rotation.x = lerp(A.el.rotation.x, lerp(-.18 - .25 * w, -.55, S), k);
+      const swing = lerp(Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), -.75 + Math.sin(t * .5 + A.s) * .02, S);
+      A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(swing, -.55, C), k);
+      A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * lerp(lerp(.07 + .02 * breathe * (1 - w), .12, S), .3, C), k);
+      A.el.rotation.x = lerp(A.el.rotation.x, lerp(lerp(-.18 - .25 * w, -.55, S), -1.15, C), k);
+      A.el.rotation.z = lerp(A.el.rotation.z, -A.s * .9 * C, k);
     }
     hips.position.y = lerp(.95 - Math.abs(Math.cos(ph)) * .035 * w, .5, S) + breathe * .004;
     hips.rotation.y = Math.sin(ph) * .06 * w;
@@ -70,5 +78,6 @@ export function createAvatar() {
     head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08 - S * .1, Math.min(1, dt * 2));
     return Math.sin(ph); // footstep phase
   }
-  return { root, hips, spine, chest, head, arms, legs, update };
+  function setCarry(n) { carryN = n; bsticks.forEach((b, i) => { b.visible = i < n; }); }
+  return { setCarry, root, hips, spine, chest, head, arms, legs, update };
 }

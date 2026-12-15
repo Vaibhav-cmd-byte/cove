@@ -16,6 +16,8 @@ import { contextButton } from './ui/context-button.js';
 import { createAvatar } from './player/avatar.js';
 import { createWalking } from './modes/walking.js';
 import { createDocks } from './activities/dock.js';
+import { createHomeCamp } from './activities/home-camp.js';
+import { createSitting } from './modes/sitting.js';
 
 const $ = id => document.getElementById(id);
 
@@ -263,8 +265,10 @@ const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.
 #endif`); };
   const reeds = new THREE.InstancedMesh(reedG, reedM, 1600); let nr = 0, sd = 31; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   const o = new THREE.Object3D(), c = new THREE.Color();
+  const hs = findShore(Math.atan2(.82, -.55), .5, 1.4), hcx = hs.edge[0] + hs.dir[0] * 7, hcz = hs.edge[1] + hs.dir[1] * 7;   // keep home camp clear
   for (let i = 0; i < 90000 && nr < 1600; i++) {
     const x = (r() - .5) * 640, z = (r() - .5) * 640, h = H(x, z); if (h < -.35 || h > .9 || fbm(x * .03, z * .03, 2) < -.05) continue;
+    if (Math.hypot(x - hcx, z - hcz) < 10.5) continue;
     const s = .7 + r() * .6; o.position.set(x, Math.max(h, -.05), z); o.rotation.set(0, r() * 6.28, 0); o.scale.set(s, s * (.8 + r() * .5), s); o.updateMatrix();
     reeds.setMatrixAt(nr, o.matrix); c.setRGB(.16 + r() * .1, .24 + r() * .1, .07 + r() * .03); reeds.setColorAt(nr++, c);
   }
@@ -330,6 +334,9 @@ const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
 world.deer = findShore(Math.atan2(.35, .94), .5, .9);
 const docks = createDocks({ scene, H, ISLANDS, world, findShore });
 const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
+const homeSpot = docks.spots[0], homeCamp = createHomeCamp({ scene, H, spot: homeSpot });
+homeSpot.blocks = homeCamp.blocks;
+homeSpot.acts = [{ id: 'sit', label: 'sit down', x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) }];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
 
 // ---- family camp ----
@@ -546,6 +553,7 @@ renderJournal();
 
 const _lp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cr = new THREE.Vector3(); let lurchL = 0, _pv = 0, hintDeer = false;
 function worldStep(dt, t) {
+  homeCamp.update(dt, t, curP ? curP.night : 0);
   kingStep(dt, t); binoStep();
   { const vf = st.vx * Math.sin(st.hd) + st.vz * Math.cos(st.hd); lurchL += (Math.max(-.4, Math.min(.4, (vf - _pv) / Math.max(dt, 1e-3) * .12)) - lurchL) * Math.min(1, dt * 2); _pv = vf; }
   const now = performance.now() / 1000;
@@ -942,9 +950,9 @@ function apply() {
   if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
   $('night').setAttribute('aria-pressed', S.mood === 'night');
   const hv = S.view === 'helm';
-  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
+  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); else if (modes.name === 'sitting') sit.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
   for (const b of document.querySelectorAll('#helmui button')) b.setAttribute('aria-pressed', +b.dataset.t === S.helmThr);
-  if (modes.name !== 'walking') { camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix(); }
+  if (modes.name === 'sailing') { camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix(); }
   if (started) $('hint').textContent = hv ? 'drag low to turn the wheel · drag high to look around' : (touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise');
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
@@ -1011,9 +1019,9 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
-$('view').onclick = () => { if (modes.name === 'walking') { walk.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
+$('view').onclick = () => { if (modes.name === 'walking') { walk.toggleView(); return; } if (modes.name === 'sitting') { sit.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
 $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
-addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -1053,6 +1061,7 @@ cv.addEventListener('pointermove', e => {
   }
   else if (lookP && e.pointerId === lookP.id) {
     if (modes.name === 'walking') walk.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
+    else if (modes.name === 'sitting') sit.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
     else st.camYaw -= (e.clientX - lookP.x) * .006;
     lookP.x = e.clientX; lookP.y = e.clientY;
@@ -1321,7 +1330,25 @@ modes.register('walking', {
   exit() { walk.exit(); },
   update(dt, t) { const sp = step(dt, t); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; return sp; },
 });
-window.__dock = { docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+// a softer, quicker dip to black for small moves (sitting down, standing up)
+function fadeSoft(fn) { const f = $('fade'); f.style.transitionDuration = '.35s'; f.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => { f.classList.remove('on'); setTimeout(() => f.style.transitionDuration = '', 400); }, 80); }, 380); }
+const sit = createSitting({
+  camera, avatar, contextButton, H, isFp: () => walk.fp,
+  onStand: () => fadeSoft(() => modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd })),
+  onPassTime: () => {
+    const c = CYCLE[S.mood]; if (!c || moodTr) return;
+    S.mood = c[0]; moodDur = 22; apply();
+    const n = $('toast'); n.textContent = { day: 'the morning opens up', golden: 'the light turns gold', dusk: 'the sun slips behind the hills', night: 'the stars come out', sunrise: 'first light over the water' }[c[0]] || '';
+    n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 4500);
+  },
+});
+$('passT').onclick = () => sit.passTime();
+modes.register('sitting', {
+  enter(from, o) { crew.visible = false; sit.enter(from, o); },
+  exit(to) { sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
+  update(dt, t) { const sp = step(dt, t); sit.update(dt, t); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
+});
+window.__dock = { sit, homeCamp, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 function frame() {

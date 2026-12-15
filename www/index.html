@@ -22,6 +22,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #fade{position:fixed;inset:0;background:#06080c;opacity:0;pointer-events:none;transition:opacity .6s ease;z-index:40}
 #fade.on{opacity:1}
+#passT{display:none!important}body.sit #passT{display:inline-block!important}body.sit #night{display:none!important}
 body.walk #spd,body.walk #cruise,body.walk #motor,body.walk #binoBtn,body.walk #helmui{display:none!important}
 </style>
 </head>
@@ -48,7 +49,7 @@ body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointe
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
 </style>
 <div id="hud"><h1>cove</h1><p id="hint">no rush. just water.</p><div id="fps" hidden></div></div>
-<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="set" type="button">settings</button></div>
+<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="passT" type="button">let time pass</button><button id="set" type="button">settings</button></div>
 <style>
 #helmui{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #helmui[hidden]{display:none}

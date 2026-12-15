@@ -39,34 +39,35 @@ export function createAvatar() {
   }
   root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
 
-  let ph = 0, lookT = 0;
+  let ph = 0, sitK = 0;
   const lerp = (a, b, k) => a + (b - a) * k;
-  // speed in m/s; t = time in s
-  function update(dt, t, speed) {
-    const w = Math.min(speed / 1.4, 1), k = Math.min(1, dt * 10);
+  // speed in m/s; t = time in s; sit = 0 standing / 1 seated on something knee-high
+  function update(dt, t, speed, sit = 0) {
+    sitK += (sit - sitK) * Math.min(1, dt * 2.2);
+    const S = sitK, w = Math.min(speed / 1.4, 1) * (1 - S), k = Math.min(1, dt * 10);
     ph += dt * (1.2 + speed * 3.2) * (w > .02 ? 1 : 0);
     const breathe = Math.sin(t * 1.5);
     for (const L of legs) {
       const p = ph + (L.s > 0 ? Math.PI : 0);
-      L.th.rotation.x = lerp(L.th.rotation.x, Math.sin(p) * .5 * w, k);
-      L.kn.rotation.x = lerp(L.kn.rotation.x, Math.max(0, Math.sin(p + 1.3)) * .85 * w + .04, k);
-      L.ft.rotation.x = lerp(L.ft.rotation.x, -Math.max(0, Math.sin(p + .3)) * .3 * w, k);
+      L.th.rotation.x = lerp(L.th.rotation.x, lerp(Math.sin(p) * .5 * w, -1.45, S), k);
+      L.th.rotation.z = lerp(L.th.rotation.z, L.s * .08 * S, k);
+      L.kn.rotation.x = lerp(L.kn.rotation.x, lerp(Math.max(0, Math.sin(p + 1.3)) * .85 * w + .04, 1.4, S), k);
+      L.ft.rotation.x = lerp(L.ft.rotation.x, lerp(-Math.max(0, Math.sin(p + .3)) * .3 * w, .05, S), k);
     }
     for (const A of arms) {
       const p = ph + (A.s > 0 ? 0 : Math.PI);
-      A.sh.rotation.x = lerp(A.sh.rotation.x, Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), k);
-      A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * (.07 + .02 * breathe * (1 - w)), k);
-      A.el.rotation.x = lerp(A.el.rotation.x, -.18 - .25 * w, k);
+      A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), -.75 + Math.sin(t * .5 + A.s) * .02, S), k);
+      A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * lerp(.07 + .02 * breathe * (1 - w), .12, S), k);
+      A.el.rotation.x = lerp(A.el.rotation.x, lerp(-.18 - .25 * w, -.55, S), k);
     }
-    hips.position.y = .95 - Math.abs(Math.cos(ph)) * .035 * w + breathe * .004;
+    hips.position.y = lerp(.95 - Math.abs(Math.cos(ph)) * .035 * w, .5, S) + breathe * .004;
     hips.rotation.y = Math.sin(ph) * .06 * w;
     spine.rotation.y = -Math.sin(ph) * .1 * w;
-    spine.rotation.x = lerp(spine.rotation.x, .04 * w, k);
+    spine.rotation.x = lerp(spine.rotation.x, lerp(.04 * w, .16, S), k);
     chest.scale.set(1 + breathe * .012, 1, 1 + breathe * .018);
-    // idle: the head looks around now and then
-    lookT += dt;
-    head.rotation.y = lerp(head.rotation.y, (1 - w) * Math.sin(t * .23) * .5, Math.min(1, dt * 2));
-    head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08, Math.min(1, dt * 2));
+    // the head looks around now and then when you're still
+    head.rotation.y = lerp(head.rotation.y, (1 - w) * Math.sin(t * .23) * .5 * (1 - S * .6), Math.min(1, dt * 2));
+    head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08 - S * .1, Math.min(1, dt * 2));
     return Math.sin(ph); // footstep phase
   }
   return { root, hips, spine, chest, head, arms, legs, update };

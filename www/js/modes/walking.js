@@ -21,15 +21,15 @@ export function createWalking(ctx) {
     get pos() { return pos; }, get spot() { return spot; },
     enter(from, opts) {
       spot = opts.spot;
-      const g = docks.groundAt(spot, spot.land[0], spot.land[1]);
-      pos.set(spot.land[0], g ? g.y : .6, spot.land[1]);
-      hd = spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0);
+      const at = opts.at || spot.land, g = docks.groundAt(spot, at[0], at[1]);
+      pos.set(at[0], g ? g.y : .6, at[1]);
+      hd = opts.hd ?? spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0);
       avatar.root.visible = true; avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
       fpPitch = -.05; setFp(fp); camera.lookAt(camL);
       document.body.classList.add('walk');
     },
     get fp() { return fp; }, toggleView() { setFp(!fp); }, syncBtn: btn,
-    exit() { avatar.root.visible = false; avatar.head.visible = true; camera.near = .3; camera.updateProjectionMatrix(); contextButton.withdraw('board'); document.body.classList.remove('walk'); },
+    exit(to) { if (to !== 'sitting') avatar.root.visible = false; avatar.head.visible = true; for (const a of spot?.acts || []) contextButton.withdraw(a.id); camera.near = .3; camera.updateProjectionMatrix(); contextButton.withdraw('board'); document.body.classList.remove('walk'); },
     // drag on the right side of the screen
     lookBy(dx, dy) { if (fp) { camYaw -= dx * .0045; fpPitch = Math.max(-1.1, Math.min(1, fpPitch - dy * .0035)); } else { camYaw -= dx * .006; camPitch = Math.max(-.25, Math.min(.7, camPitch + dy * .004)); } lookIdle = 0; },
     update(dt, t) {
@@ -76,6 +76,8 @@ export function createWalking(ctx) {
       // back to the boat when you're near where you came ashore
       const db = Math.hypot(pos.x - spot.land[0], pos.z - spot.land[1]);
       if (db < 3.2) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');
+      // things to do here (sit on the log, ...): offered when you're close
+      for (const a of spot.acts || []) { if (Math.hypot(pos.x - a.x, pos.z - a.z) < a.r) contextButton.offer(a.id, a.label, a.run, 3); else contextButton.withdraw(a.id); }
     },
   };
 }

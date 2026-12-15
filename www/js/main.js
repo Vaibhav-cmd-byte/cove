@@ -20,6 +20,7 @@ import { createHomeCamp } from './activities/home-camp.js';
 import { createSitting } from './modes/sitting.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
+import { createBrew } from './activities/brew.js';
 
 const $ = id => document.getElementById(id);
 
@@ -342,8 +343,12 @@ const campfire = createCampfire({ parent: scene, at: homeCamp.fire, dotTex });
 const firewood = createFirewood({ scene, H, spot: homeSpot });
 let carry = 0, hintWood = false;
 function toast(msg, ms = 4500) { const n = $('toast'); n.textContent = msg; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), ms); }
+const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => sound, toast });
+const nearWater = { ok: false, x: 0, z: 0 };
 homeSpot.acts = [
-  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
+  ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 }),
+  { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
+  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle', run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
   { id: 'fire', pri: 4, x: homeCamp.fire[0], z: homeCamp.fire[2], r: 2.1,
     label: () => carry ? 'add wood' : 'light fire',
     on: () => carry ? campfire.room > 0 : campfire.st.wood > 0 && !campfire.st.lit,
@@ -352,7 +357,7 @@ homeSpot.acts = [
       else if (campfire.light()) { sound.strike && sound.strike(); toast('it catches. sit a while'); }
     } },
   ...firewood.sticks.map((s, i) => ({ id: 'stick' + i, pri: 3, get x() { return s.x; }, get z() { return s.z; }, r: 1.6,
-    label: 'pick up stick', on: () => s.mesh.visible && carry < 3,
+    label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding(),
     run: () => { firewood.take(s); carry++; avatar.setCarry(carry); sound.pick && sound.pick(); if (carry === 3) toast('arms full. take them to the fire ring'); } })),
 ];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
@@ -611,6 +616,12 @@ function worldStep(dt, t) {
   let fireVol = 0, firePanPos = camp.position;
   firewood.update(dt, me.x, me.z);
   const hk = campfire.update(dt, t, curP ? curP.night : 0, ra);
+  if (modes.name === 'walking') {   // are you standing at the water's edge (or on the jetty)?
+    const p = walk.pos, g = docks.groundAt(homeSpot, p.x, p.z); let wet = g && g.surf === 'wood';
+    if (!wet && H(p.x, p.z) < 1.3) for (let i = 0; i < 8 && !wet; i++) { const a = i / 8 * 6.283; if (H(p.x + Math.sin(a) * 2.2, p.z + Math.cos(a) * 2.2) < -.25) wet = true; }
+    nearWater.ok = !!wet && walk.spot === homeSpot; nearWater.x = p.x; nearWater.z = p.z;
+  } else nearWater.ok = false;
+  brew.update(dt, t, hk, camera, (modes.name === 'walking' && walk.fp) || (modes.name === 'sitting' && sit.fp));
   if (camp.visible) {
     const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
     fire.light.intensity = (6 + 2.5 * Math.sin(t * 9.3) + 1.5 * Math.sin(t * 23.1)) * glowK * (1 - .4 * ra);
@@ -1368,12 +1379,15 @@ const sit = createSitting({
   },
 });
 $('passT').onclick = () => sit.passTime();
+$('standB').onclick = () => { if (modes.name === 'sitting') fadeSoft(() => modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd })); };
 modes.register('sitting', {
   enter(from, o) { crew.visible = false; sit.enter(from, o); },
-  exit(to) { sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
-  update(dt, t) { const sp = step(dt, t); sit.update(dt, t); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
+  exit(to) { contextButton.withdraw('sip'); sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
+  update(dt, t) {
+    if (brew.st.mug === 'hand' && brew.st.sips > 0) contextButton.offer('sip', 'sip', () => brew.sip(), 3); else contextButton.withdraw('sip');
+    const sp = step(dt, t); sit.update(dt, t); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
 });
-window.__dock = { sit, homeCamp, campfire, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+window.__dock = { sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 function frame() {
@@ -1390,7 +1404,7 @@ function frame() {
   }
   wMat.uniforms.uSim.value = simA.texture;
   renderer.shadowMap.needsUpdate = true;
-  water.visible = false; spray.visible = false;
+  water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
   if (S.refl) {
     mirrorCam.fov = camera.fov; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -1399,7 +1413,7 @@ function frame() {
     renderer.clippingPlanes = clip; renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.clippingPlanes = [];
   }
   if (S.refr) { renderer.setRenderTarget(refrRT); renderer.render(scene, camera); }
-  renderer.setRenderTarget(null); water.visible = true; spray.visible = true;
+  renderer.setRenderTarget(null); water.visible = true; spray.visible = true; brew.fpMug.visible = fpV;
   if (raysPass) {
     _sp.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
     const vis = _sp.z < 1 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6 ? 1 : 0;

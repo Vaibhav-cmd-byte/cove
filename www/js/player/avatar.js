@@ -41,7 +41,8 @@ export function createAvatar() {
   const bundle = new THREE.Group(); bundle.position.set(0, .12, .24); chest.add(bundle);
   const bm = M(0x6a4b33), bsticks = [];
   for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .9, 6), bm); b.rotation.z = Math.PI / 2 + (i - 1) * .12; b.position.set((i - 1) * .03, i * .065, (i % 2) * .04); b.castShadow = true; b.visible = false; bundle.add(b); bsticks.push(b); }
-  let carryN = 0;
+  let carryN = 0, held = null, holdPose = null, sipT = 0;
+  const grip = new THREE.Group(); grip.position.set(0, -.33, .02); arms[0].el.add(grip);   // right hand
   root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
 
   let ph = 0, sitK = 0;
@@ -60,6 +61,7 @@ export function createAvatar() {
       L.ft.rotation.x = lerp(L.ft.rotation.x, lerp(-Math.max(0, Math.sin(p + .3)) * .3 * w, .05, S), k);
     }
     const C = carryN > 0 ? 1 : 0;
+    sipT = Math.max(0, sipT - dt); const sipK = sipT > 0 ? Math.sin(Math.min(1, (2.4 - sipT) / 2.4) * Math.PI) ** .6 : 0;
     for (const A of arms) {
       const p = ph + (A.s > 0 ? 0 : Math.PI);
       const swing = lerp(Math.sin(p) * .42 * w + Math.sin(t * .9 + A.s) * .03 * (1 - w), -.75 + Math.sin(t * .5 + A.s) * .02, S);
@@ -67,6 +69,14 @@ export function createAvatar() {
       A.sh.rotation.z = lerp(A.sh.rotation.z, A.s * lerp(lerp(.07 + .02 * breathe * (1 - w), .12, S), .3, C), k);
       A.el.rotation.x = lerp(A.el.rotation.x, lerp(lerp(-.18 - .25 * w, -.55, S), -1.15, C), k);
       A.el.rotation.z = lerp(A.el.rotation.z, -A.s * .9 * C, k);
+      if (A === arms[0] && held) {   // right hand holds something
+        const mugP = holdPose === 'mug';
+        A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(mugP ? -.45 - S * .2 : -.05, -1.25, sipK), k);
+        A.sh.rotation.z = lerp(A.sh.rotation.z, lerp(mugP ? -.12 : -.18, .35, sipK), k);
+        A.el.rotation.x = lerp(A.el.rotation.x, lerp(mugP ? -1.15 : -.1, -1.9, sipK), k);
+        A.el.rotation.z = lerp(A.el.rotation.z, 0, k);
+        grip.rotation.x = -A.sh.rotation.x - A.el.rotation.x - (mugP ? 0 : 0);   // keep the cup upright
+      }
     }
     hips.position.y = lerp(.95 - Math.abs(Math.cos(ph)) * .035 * w, .5, S) + breathe * .004;
     hips.rotation.y = Math.sin(ph) * .06 * w;
@@ -75,9 +85,11 @@ export function createAvatar() {
     chest.scale.set(1 + breathe * .012, 1, 1 + breathe * .018);
     // the head looks around now and then when you're still
     head.rotation.y = lerp(head.rotation.y, (1 - w) * Math.sin(t * .23) * .5 * (1 - S * .6), Math.min(1, dt * 2));
-    head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08 - S * .1, Math.min(1, dt * 2));
+    head.rotation.x = lerp(head.rotation.x, (1 - w) * Math.sin(t * .17) * .08 - S * .1 - sipK * .25, Math.min(1, dt * 4));
     return Math.sin(ph); // footstep phase
   }
+  function hold(obj, pose = 'mug') { if (held) grip.remove(held); held = obj; holdPose = pose; if (obj) { obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); grip.add(obj); } }
+  function sip() { sipT = 2.4; }
   function setCarry(n) { carryN = n; bsticks.forEach((b, i) => { b.visible = i < n; }); }
-  return { setCarry, root, hips, spine, chest, head, arms, legs, update };
+  return { setCarry, hold, sip, get sipping() { return sipT > 0; }, grip, root, hips, spine, chest, head, arms, legs, update };
 }

@@ -17,7 +17,7 @@ export function createSitting(ctx) {
       contextButton.offer('stand', 'stand up', () => onStand(), 2);
     },
     exit() { contextButton.withdraw('stand'); document.body.classList.remove('sit'); avatar.head.visible = true; },
-    syncBtn: () => btn(), passTime: () => onPassTime(),
+    get fp() { return fpView; }, syncBtn: () => btn(), passTime: () => onPassTime(),
     toggleView() { fpView = !fpView; avatar.head.visible = !fpView; camera.fov = fpView ? 66 : 50; camera.near = fpView ? .08 : .3; camera.updateProjectionMatrix(); btn(); },
     lookBy(dx, dy) { yaw = Math.max(-1.7, Math.min(1.7, yaw - dx * .004)); pitch = Math.max(-.7, Math.min(.9, pitch - dy * .0035)); look = 0; },
     update(dt, t) {

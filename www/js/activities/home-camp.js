@@ -90,5 +90,5 @@ export function createHomeCamp({ scene, H, spot }) {
     lanLight.intensity = k * 1.6 * (1 + Math.sin(t * 7.3) * .04 + Math.sin(t * 13.1) * .03);
     glassM.emissiveIntensity = .3 + k * 2.4;
   }
-  return { group: g, blocks, seat, standAt, fire: [fx, fy, fz], tent: [tx, ty, tz], update };
+  return { group: g, blocks, seat, standAt, fire: [fx, fy, fz], tent: [tx, ty, tz], crate: [cx, cy, cz], crateRot: face + .4, mug, update };
 }

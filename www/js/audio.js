@@ -182,6 +182,12 @@ export class Sound {
   pick() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(320, 260, t, .06, .02, 0, 1800); this.tone(410, 330, t + .07, .05, .015, .1, 1800); this.burst('bandpass', 1500, 1.5, .12, .008, 0, .02); } }
   // a match strike, then the fire catching
   strike() { if (this.ctx && this.ctx.state === 'running') { this.burst('highpass', 2500, .7, .18, .03, 0); this.burst('bandpass', 900, .6, 1.6, .02, 0, .25); this.burst('lowpass', 500, .5, 2.2, .025, 0, .5); } }
+  // kettle and cups
+  fill() { if (this.ctx && this.ctx.state === 'running') { for (let i = 0; i < 6; i++) this.burst('bandpass', 500 + i * 120 + Math.random() * 80, 2, .25, .012, 0, i * .22); this.burst('lowpass', 700, .6, 1.4, .012, 0); } }
+  simmer(k, dist = 3) { if (this.ctx && this.ctx.state === 'running') { const v = k * Math.max(0, 1 - dist / 14) ** 2; if (v < .01) return; const t = this.ctx.currentTime; for (let i = 0; i < 3; i++) this.tone(280 + Math.random() * 380, 500 + Math.random() * 500, t + i * .07 + Math.random() * .05, .05, .012 * v, Math.random() * .4 - .2, 2500); this.burst('bandpass', 1800, .8, .3, .006 * v, 0); } }
+  kettle() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(1320, 1480, t, 1.6, .012, 0, 4000); this.tone(1985, 2050, t + .3, 1.3, .006, 0, 5000); } }
+  pour() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; for (let i = 0; i < 8; i++) this.burst('bandpass', 900 + i * 90 + Math.random() * 150, 3, .18, .01, .1, i * .12); this.tone(300, 520, t, 1.1, .006, .1, 1500); } }
+  sip() { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 2400, 1.2, .35, .008, 0); this.burst('lowpass', 300, .7, .12, .012, 0, .45); } }
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 

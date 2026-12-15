@@ -7,6 +7,12 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sound } from './audio.js';
+import { hash, noise, fbm, sstep, ISLANDS, H } from './world/terrain-height.js';
+import { SPECIES } from './data/species.js';
+import { events } from './core/events.js';
+import { save } from './core/save.js';
+import { modes } from './core/modes.js';
+import { contextButton } from './ui/context-button.js';
 
 const $ = id => document.getElementById(id);
 
@@ -21,30 +27,7 @@ const touch = matchMedia('(pointer:coarse)').matches;
 const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, cine: 1, autohide: 1 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
-const save = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
-
-// ================= noise + terrain =================
-function hash(i, j) { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
-function noise(x, y) {
-  const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-  const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
-  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
-}
-function fbm(x, y, o = 4) { let s = 0, a = .5, f = 1; for (let k = 0; k < o; k++) { s += a * noise(x * f + k * 17.3, y * f - k * 9.1); f *= 2.03; a *= .5; } return s; }
-const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
-const ISLANDS = [[30, -120, 30, 18], [-95, 40, 20, 9], [120, 30, 16, 7], [-60, -175, 14, 6], [70, 110, 10, 4]];
-function H(x, z) {
-  const R = Math.hypot(x, z), edge = 240 + fbm(x * .0045 + 7, z * .0045 - 3) * 80;
-  let h = -9 + 11 * sstep(edge - 120, edge + 15, R);
-  h += sstep(edge - 10, edge + 260, R) * (35 + 110 * (fbm(x * .005, z * .005) * .5 + .5));
-  h += fbm(x * .03, z * .03, 3) * 1.2;
-  for (const [cx, cz, r, top] of ISLANDS) {
-    const d2 = ((x - cx) ** 2 + (z - cz) ** 2) / (r * r);
-    const ih = -9 + (top + 9) * Math.exp(-1.6 * d2) + fbm(x * .05, z * .05, 3) * 1.6 * Math.exp(-d2);
-    if (ih > h) h = ih;
-  }
-  return h;
-}
+const saveSettings = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
 
 // ================= renderer / scene =================
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -129,6 +112,7 @@ function setMood(m, instant, dur = 6) {
   else moodTr = { from: curP, to, t0: performance.now(), dur, env: 0 };
   phaseT = performance.now();
   builtMood = m;
+  events.emit('mood', m);
 }
 function moodStep(dt) {
   if (!moodTr) return;
@@ -488,13 +472,8 @@ function kingStep(dt, t) {
 }
 
 // ---- binoculars: zoomed look-around from the deck, focus on an animal to add it to your journal ----
-const SPECIES = [
-  ['chital stag', 'deer', 'spotted coat, antlers like branches'], ['chital doe', 'deer', 'soft eyes, white spots on russet'], ['chital fawn', 'deer', 'stays close to its mother'],
-  ['black kite', 'bird', 'circles slow and high on warm air'], ['little egret', 'bird', 'white, quiet, a long thin neck'], ['common kingfisher', 'bird', 'a flash of electric blue, then a splash'],
-  ['golden mahseer', 'fish', 'the tiger of the river, leaping gold'], ['rohu', 'fish', 'silver and red-finned, a quick leap'], ['catla', 'fish', 'broad head, a heavy splash'], ['glowing mahseer', 'fish', 'only at night, trailing light'],
-];
-let journal = {}; try { journal = JSON.parse(localStorage.getItem('cove.journal') || '{}'); } catch (e) {}
-const saveJ = () => { try { localStorage.setItem('cove.journal', JSON.stringify(journal)); } catch (e) {} };
+const journal = save.get('journal', {});
+const saveJ = () => save.set('journal', journal);
 const bino = { on: false, yaw: 0, pitch: 0, zoom: 4, focus: 0, cur: null, cool: new Map() };
 const spotTargets = () => {
   const T = [];
@@ -526,6 +505,7 @@ function binoStep() {
   if (bino.focus >= 1 && !(bino.cool.get(best.id) > performance.now())) {
     bino.cool.set(best.id, performance.now() + 30000);
     const first = !journal[best.sp]; journal[best.sp] = { n: (journal[best.sp] ? journal[best.sp].n : 0) + 1, when: S.mood }; saveJ();
+    events.emit('spotted', { species: best.sp, first });
     if (first) { sound.chime && sound.chime(); const n = $('toast'); n.textContent = 'new in your journal: ' + best.sp; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 3500); }
     renderJournal();
   }
@@ -963,7 +943,7 @@ function apply() {
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
   sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
-  save();
+  saveSettings();
 }
 addEventListener('resize', apply);
 
@@ -1284,11 +1264,13 @@ function autoQuality(dt) {
     }
   }
 }
+modes.register('sailing', { update: (dt, t) => step(dt, t) });
+contextButton.init();
 let dtS = 1 / 60;
 function frame() {
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
   autoQuality(raw);
-  const sp = step(dt, t);
+  const sp = modes.update(dt, t);
   worldStep(dt, t);
   acc += dt; let n = 0;
   while (acc > 1 / 60 && n < 3) {
@@ -1327,7 +1309,18 @@ camera.position.set(st.x - Math.sin(st.hd) * 26, 12, st.z - Math.cos(st.hd) * 26
 requestAnimationFrame(frame);
 
 // ================= start + install =================
-const go = $('go'); go.disabled = false; $('golabel').textContent = 'drift';
+function prewarm() {
+  const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const keepFog = scene.fog.density;
+  try {
+    renderer.compile(scene, camera);
+    renderer.clippingPlanes = clip; renderer.compile(scene, mirrorCam); renderer.clippingPlanes = [];   // reflection pass variants
+    composer.render();
+  } catch (e) { console.warn('prewarm', e); }
+  for (const o of hidden) o.visible = false; scene.fog.density = keepFog;
+}
+const go = $('go'); $('golabel').textContent = 'warming up…';
+requestAnimationFrame(() => requestAnimationFrame(() => { prewarm(); go.disabled = false; $('golabel').textContent = 'drift'; }));
 go.onclick = () => {
   const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
   $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';

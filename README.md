@@ -28,3 +28,24 @@ npx serve www           # or any static server
 ```
 
 Android APK: `npx cap add android && npx cap sync android && cd android && ./gradlew assembleDebug`
+
+## Code layout
+
+Plain ES modules in `www/js`, no build step. `main.js` imports them in the order the scene is built.
+
+| File | What it holds |
+| --- | --- |
+| `settings.js` | quality presets, saved settings, `$` helper |
+| `core.js` | renderer, scene, camera, shared colours and shader uniforms, the sound engine |
+| `sky.js` | sky dome, sun and fill light, moods and the time-of-day cycle (`onMood` hooks) |
+| `terrain.js` | height function `H`, lake bed and hills, trees, rocks, lily pads |
+| `world.js` | motes, birds, family camp, deer, mist, showers |
+| `water.js` | depth map, wake sim, reflection/refraction, water shader |
+| `boat.js` | boat model, lantern, helm, angler, spray, boat state `st` |
+| `fish.js` | jumping fish |
+| `post.js` | bloom and colour grade |
+| `ui.js` | settings panel |
+| `main.js` | apply settings, buttons, input, boat physics and camera, frame loop |
+| `audio.js` | procedural Web Audio |
+
+When you change any file in `www`, bump `CACHE` in `www/sw.js` (and add new files to its list).

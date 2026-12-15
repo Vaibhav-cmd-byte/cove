@@ -1,6 +1,6 @@
 // Offline cache: network first for the page, cache first for everything else.
-const CACHE = 'cove-v11';
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './js/main.js', './js/audio.js', './vendor/three.module.js', './manifest.webmanifest', './models/fishing_boat.glb']).catch(() => {}))); });
+const CACHE = 'cove-v12';
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './js/main.js', './js/settings.js', './js/core.js', './js/sky.js', './js/terrain.js', './js/world.js', './js/water.js', './js/boat.js', './js/fish.js', './js/post.js', './js/ui.js', './js/audio.js', './vendor/three.module.js', './manifest.webmanifest', './models/fishing_boat.glb']).catch(() => {}))); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;

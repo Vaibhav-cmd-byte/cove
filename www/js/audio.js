@@ -151,7 +151,7 @@ export class Sound {
     o.connect(g).connect(this.plk); o.start(start); o.stop(start + 2.5);
   }
   music(t) {
-    if (this.vol.music <= 0) return;
+    if (this.vol.music <= 0 || this.radioOn) return;   // the radio is playing: step aside
     if (t > this.nextChord) {
       // Fmaj7 - Em7 - Dm9 - Cmaj7: each chord lasts 15 s and overlaps the next by 5 s, so the bed never drops out
       const CH = [[174.6, 220, 261.6, 329.6], [164.8, 196, 246.9, 293.7], [146.8, 174.6, 220, 329.6], [130.8, 164.8, 196, 246.9]];
@@ -188,6 +188,8 @@ export class Sound {
   kettle() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(1320, 1480, t, 1.6, .012, 0, 4000); this.tone(1985, 2050, t + .3, 1.3, .006, 0, 5000); } }
   pour() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; for (let i = 0; i < 8; i++) this.burst('bandpass', 900 + i * 90 + Math.random() * 150, 3, .18, .01, .1, i * .12); this.tone(300, 520, t, 1.1, .006, .1, 1500); } }
   sip() { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 2400, 1.2, .35, .008, 0); this.burst('lowpass', 300, .7, .12, .012, 0, .45); } }
+  // radio tuning: a short sweep of static and a whistle
+  static(k = 1) { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.burst('bandpass', 1600, .4, .9 * k, .03 * k, 0); this.burst('bandpass', 3800, .6, .5 * k, .012 * k, 0, .15); this.tone(900, 2400, t + .1, .5 * k, .006 * k, 0, 5000); } }
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 

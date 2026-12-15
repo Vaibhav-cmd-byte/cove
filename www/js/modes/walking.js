@@ -18,7 +18,7 @@ export function createWalking(ctx) {
   const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   return {
-    get pos() { return pos; }, get spot() { return spot; },
+    get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; },
     enter(from, opts) {
       spot = opts.spot;
       const at = opts.at || spot.land, g = docks.groundAt(spot, at[0], at[1]);
@@ -45,7 +45,8 @@ export function createWalking(ctx) {
       // move, sliding along the edge of where you can stand
       const nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt;
       let g = docks.groundAt(spot, nx, nz);
-      if (g) { pos.x = nx; pos.z = nz; }
+      const stuck = !docks.groundAt(spot, pos.x, pos.z);   // started inside a rock or tree: let you walk out
+      if (g || (stuck && ctx.H(nx, nz) > .12)) { pos.x = nx; pos.z = nz; if (!g) g = { y: ctx.H(nx, nz), surf: 'grass' }; }
       else if ((g = docks.groundAt(spot, nx, pos.z))) { pos.x = nx; vel.y *= .5; }
       else if ((g = docks.groundAt(spot, pos.x, nz))) { pos.z = nz; vel.x *= .5; }
       else { vel.multiplyScalar(.3); g = docks.groundAt(spot, pos.x, pos.z); }

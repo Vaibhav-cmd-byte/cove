@@ -22,6 +22,7 @@ export function tileGrid(geo, mat, segs, n) {
   return group;
 }
 
+// src.userData.at[i] tells where tree i ended up, for code that points at single trees (like walking collisions).
 // One huge InstancedMesh -> one per map square, each with its own bounds, so whole groves are skipped when out of view.
 export function splitInstances(src, cell) {
   const n = src.userData.full ?? src.count, map = new Map(), M = new THREE.Matrix4(), c = new THREE.Color();
@@ -29,9 +30,10 @@ export function splitInstances(src, cell) {
     src.getMatrixAt(i, M); const k = Math.floor(M.elements[12] / cell) + '|' + Math.floor(M.elements[14] / cell);
     if (!map.has(k)) map.set(k, []); map.get(k).push(i);
   }
+  const at = src.userData.at = [];
   return [...map.values()].map(ids => {
     const m = new THREE.InstancedMesh(src.geometry, src.material, ids.length);
-    ids.forEach((id, j) => { src.getMatrixAt(id, M); m.setMatrixAt(j, M); if (src.instanceColor) { src.getColorAt(id, c); m.setColorAt(j, c); } });
+    ids.forEach((id, j) => { at[id] = [m, j]; src.getMatrixAt(id, M); m.setMatrixAt(j, M); if (src.instanceColor) { src.getColorAt(id, c); m.setColorAt(j, c); } });
     m.castShadow = src.castShadow; m.receiveShadow = src.receiveShadow; m.userData.full = ids.length; m.matrixAutoUpdate = false;
     m.computeBoundingSphere(); m.boundingSphere.radius += 1.5;   // room for the wind sway
     return m;

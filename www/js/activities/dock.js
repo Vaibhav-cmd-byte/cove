@@ -64,6 +64,7 @@ export function createDocks({ scene, H, ISLANDS, world, findShore }) {
     if (j) { const ddx = x - j.cx, ddz = z - j.cz, c = Math.cos(j.ang), s = Math.sin(j.ang), lz = ddx * s + ddz * c, lx = ddx * c - ddz * s;
       if (Math.abs(lx) <= j.w - .15 && Math.abs(lz) <= j.half) return { y: j.y, surf: 'wood' }; }
     const a = spot.area; if (Math.hypot(x - a.x, z - a.z) > a.r) return null;
+    if (obstacle && obstacle(x, z)) return null;
     if (spot.blocks) for (const b of spot.blocks) {
       if (b.len) { const c = Math.cos(b.ang), s = Math.sin(b.ang), ox = x - b.x, oz = z - b.z, lx = Math.max(-b.len, Math.min(b.len, ox * c - oz * s));
         if (Math.hypot(ox - lx * c, oz + lx * s) < b.r) return null; }
@@ -72,5 +73,6 @@ export function createDocks({ scene, H, ISLANDS, world, findShore }) {
     const h = H(x, z); if (h < .12) return null;
     return { y: h, surf: h < 1.6 ? 'sand' : 'grass' };
   }
-  return { spots, groundAt };
+  let obstacle = null;
+  return { spots, groundAt, setObstacles(fn) { obstacle = fn; } };
 }

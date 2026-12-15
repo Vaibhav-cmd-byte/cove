@@ -192,7 +192,7 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   function where() { if (st.where === 'boat') return 'on the boat'; const s = docks.spots.find(x => x.id === st.spot); return s ? 'by the ' + s.name : 'on the shore'; }
 
   return {
-    st, parseYT, mesh: ground, pause, resume,
+    st, parseYT, mesh: ground, meshes: [onBoat, ground], pause, resume,
     open() {
       if (!panel.hidden) { closePanel(); return; }
       if (!reachable()) { toast('your radio is ' + where()); return; }

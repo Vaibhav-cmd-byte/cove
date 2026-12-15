@@ -43,16 +43,17 @@ export function splitInstances(src, cell) {
 // Smooth resolution control: eases sharpness down when frames run late and back up when there is room.
 // It remembers a level that was too much, so it settles instead of flip-flopping.
 export function createDynRes(onChange, { min = .7, max = 1.25 } = {}) {
-  let k = 1, xs = [], good = 0, ceil = max, cool = 4, age = 0;
+  let k = 1, xs = [], good = 0, ceil = max, cool = 4, age = 0, moves = 0;
   return {
     get k() { return k; },
-    reset() { k = 1; xs = []; good = 0; ceil = max; cool = 4; },
+    reset() { moves = 0; k = 1; xs = []; good = 0; ceil = max; cool = 4; },
     sample(dt) {
       if (cool > 0) { cool -= dt; return; }
       age += dt; xs.push(dt); if (xs.length < 45) return;
       xs.sort((a, b) => a - b); const fps = 1 / xs[xs.length >> 1]; xs = [];
-      if (fps < 50 && k > min) { ceil = Math.min(ceil, k - .05); k = Math.max(min, k - (fps < 35 ? .15 : .08)); good = 0; cool = 1.5; onChange(); }
-      else if (fps > 57) { if (++good >= 8 && k + .08 <= ceil) { k = Math.min(ceil, k + .08); good = 0; cool = 1.5; onChange(); } }
+      if (moves >= 5 && fps >= 38) return;   // settled: the picture is left alone unless it gets really slow
+      if (fps < 50 && k > min) { moves++; ceil = Math.min(ceil, k - .05); k = Math.max(min, k - (fps < 35 ? .15 : .08)); good = 0; cool = 1.5; onChange(); }
+      else if (fps > 57) { if (++good >= 8 && k + .08 <= ceil) { moves++; k = Math.min(ceil, k + .08); good = 0; cool = 1.5; onChange(); } }
       else good = 0;
       if (age > 240) { age = 0; ceil = max; }   // phones cool down: allow another try now and then
     },

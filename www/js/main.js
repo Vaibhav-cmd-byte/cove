@@ -172,7 +172,7 @@ float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){f
   totalEmissiveRadiance+=vec3(.8,1.,.9)*clamp(cs,0.,1.)*.55*(1.-uNight*.9)*exp(-dep*.22)*smoothstep(0.,.6,dep);
   diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.75,.68),smoothstep(0.,5.,dep)*uBedTint);}}`);
 };
-const terrain = tileGrid(tg, tMat, 320, 10); scene.add(terrain);
+const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
 // ================= trees, rocks =================
 const obst = [];   // trunks and boulders you can't walk through: {x, z, r, m: mesh, i: instance}
@@ -1423,6 +1423,8 @@ window.__dock = { radio, sit, homeCamp, campfire, brew, nearWater, setMood: m =>
 contextButton.init();
 let dtS = 1 / 60;
 let frameN = 0;
+const hasLight = o => { let f = false; o.traverse(c => { f = f || c.isLight; }); return f; };
+const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children).filter(o => !hasLight(o)).concat(radio.meshes);   // never lights: changing their number makes every material rebuild
 function frame() {
   if (paused) return;
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
@@ -1437,11 +1439,12 @@ function frame() {
     renderer.setRenderTarget(simB); renderer.render(simScene, simCam); const tmp = simA; simA = simB; simB = tmp;
   }
   wMat.uniforms.uSim.value = simA.texture;
-  // the mirror image and the sun's shadows take turns, except on ultra: each refreshes every other frame.
-  // the mirror keeps the matrix it was drawn with, so it stays lined up with the water in between.
-  const every = S.preset === 'ultra' || frameN < 4, mirrorNow = every || frameN % 2 === 0, shadowNow = every || frameN % 2 === 1 || !S.refl; frameN++;
-  renderer.shadowMap.needsUpdate = shadowNow && mirrorNow && !!S.refl;
+  // the mirror image is redrawn every frame so the lake never flickers; only the slow-moving shadows rest every other frame (not on ultra)
+  const every = S.preset === 'ultra' || frameN < 4, mirrorNow = true, shadowNow = every || frameN % 2 === 1; frameN++;
+  renderer.shadowMap.needsUpdate = shadowNow && !!S.refl;
   water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
+  // little camp things are too small to see mirrored from far away
+  for (const o of farProps) o.userData.was = o.visible, o.visible = o.visible && o.getWorldPosition(v3).distanceTo(camera.position) < 80;
   if (S.refl && mirrorNow) {
     mirrorCam.fov = camera.fov; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -1449,6 +1452,7 @@ function frame() {
     mirrorVP.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
     renderer.clippingPlanes = clip; renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.clippingPlanes = [];
   }
+  for (const o of farProps) o.visible = o.userData.was;
   // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
   if (S.refr) { camera.layers.disable(ABOVE); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); }
   if (shadowNow && !(mirrorNow && S.refl)) renderer.shadowMap.needsUpdate = true;
@@ -1487,7 +1491,7 @@ go.onclick = () => {
   const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
   $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
 };
-for (const o of [homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
+for (const o of [...radio.meshes, homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
 let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('inst').hidden = false; });
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };

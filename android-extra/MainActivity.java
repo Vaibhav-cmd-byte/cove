@@ -10,15 +10,11 @@ import com.getcapacitor.BridgeActivity;
 
 // Fullscreen, landscape-friendly game activity that keeps the screen awake.
 public class MainActivity extends BridgeActivity {
-    private Voice voice;
-
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideBars();
-        voice = new Voice(this);   // only speaks text the game hands it
-        getBridge().getWebView().addJavascriptInterface(voice, "CoveVoice");
         // back button: step out of the yoga space first, otherwise leave the app running in the background
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -39,18 +35,6 @@ public class MainActivity extends BridgeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideBars();
-    }
-
-    @Override
-    public void onPause() {
-        voice.stop();
-        super.onPause();
-    }
-
-    @Override
-    public void onDestroy() {
-        voice.close();
-        super.onDestroy();
     }
 
     private void hideBars() {

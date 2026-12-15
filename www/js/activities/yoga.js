@@ -1,4 +1,4 @@
-// The yoga mat on the jetty. Sitting down opens Sukoon (www/yoga), a full-screen breathing and yoga space.
+// The yoga mat on the jetty. Sitting down opens Sukoon (www/yoga), a full-screen place to just sit quietly.
 // Cove stops drawing completely while it is open, so the phone gives everything to the mat.
 import * as THREE from 'three';
 import { save } from '../core/save.js';
@@ -24,11 +24,11 @@ export function createYoga({ scene, spot, getMood, onOpen, onClose }) {
     frame.src = new URL('../../yoga/index.html', import.meta.url).href + '#cove-' + (LIGHT[getMood()] || 'gold');
     document.body.append(frame); onOpen(); frame.onload = () => frame?.focus();
   }
-  function close() { if (!frame) return; const f = frame; frame = null; try { window.CoveVoice ? window.CoveVoice.stop() : window.speechSynthesis?.cancel(); } catch (e) {} f.remove(); onClose(); }
+  function close() { if (!frame) return; const f = frame; frame = null; f.remove(); onClose(); }
   addEventListener('message', e => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin || e.data?.type !== 'sukoon') return;
-    const y = save.get('yoga', { breaths: 0, min: 0 });
-    if (e.data.min > 0) save.set('yoga', { breaths: y.breaths + (e.data.breaths | 0), min: +(y.min + e.data.min).toFixed(2) });
+    const y = save.get('yoga', { min: 0 });
+    if (e.data.min > 0) save.set('yoga', { ...y, min: +(y.min + e.data.min).toFixed(2) });
     if (e.data.close) close();
   });
   // Android back button and Escape: first step back inside the yoga space, then back to the lake

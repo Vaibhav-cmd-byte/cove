@@ -360,7 +360,8 @@ const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => s
 const nearWater = { ok: false, x: 0, z: 0 };
 let radioWas = false, paused = false;   // true while the yoga mat is open: Cove draws nothing
 const yoga = createYoga({ scene, spot: homeSpot, getMood: () => S.mood,
-  onOpen: () => { paused = true; $('radioPanel').hidden = true; radioWas = radio.st.state === 'playing'; if (radioWas) radio.pause(); $('panel').hidden = true; for (const k in keys) keys[k] = 0; sound.suspend(); },
+  onOpen: () => { paused = true; $('radioPanel').hidden = true; const rs = radio.st, on = rs.state === 'playing' || rs.state === 'tuning'; radioWas = on && rs.src === 'stream'; if (on) radio.pause();   // stations come back afterwards; YouTube stays paused, it needs its panel
+    $('panel').hidden = true; for (const k in keys) keys[k] = 0; sound.suspend(); },
   onClose: () => { if (!paused) return; paused = false; clock.getDelta(); poke(); if (started) sound.resume(); if (radioWas) radio.resume(); requestAnimationFrame(frame); } });
 $('yogaB').onclick = () => { if (started) yoga.open(); };
 window.__coveBack = () => yoga.back();   // called by the Android back button

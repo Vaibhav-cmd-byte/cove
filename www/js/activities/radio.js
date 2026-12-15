@@ -55,6 +55,15 @@ export function parseYT(s) {
   return null;
 }
 
+// free internet radio stations that play straight from the radio, with no player on screen
+export const STATIONS = [
+  { id: 'groove', name: 'groove salad', url: 'https://ice2.somafm.com/groovesalad-128-mp3', by: 'SomaFM' },
+  { id: 'drone', name: 'drone zone', url: 'https://ice2.somafm.com/dronezone-128-mp3', by: 'SomaFM' },
+  { id: 'lush', name: 'lush', url: 'https://ice2.somafm.com/lush-128-mp3', by: 'SomaFM' },
+  { id: 'mellow', name: 'mellow mix', url: 'https://stream.radioparadise.com/mellow-128', by: 'Radio Paradise' },
+];
+const isAudioLink = s => /^https?:\/\//i.test(s || '') && !parseYT(s);
+
 export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, busyHands, getMode, getSpot }) {
   const onBoat = makeRadio(); onBoat.position.set(.75, 1.43, -2.3); onBoat.rotation.y = Math.PI * .5; boat.add(onBoat);
   const ground = makeRadio(); ground.visible = false; scene.add(ground);
@@ -63,8 +72,8 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   const all = [onBoat, ground, inHand];
   const saved = save.get('radio', {});
   const st = { where: saved.where === 'ground' ? 'ground' : 'boat', x: saved.x || 0, y: saved.y || 0, z: saved.z || 0, hd: saved.hd || 0, spot: saved.spot || null,
-    url: saved.url || '', vol: saved.vol ?? 70, state: 'off', title: '' };
-  const persist = () => save.set('radio', { where: st.where === 'hand' ? 'boat' : st.where, x: st.x, y: st.y, z: st.z, hd: st.hd, spot: st.spot, url: st.url, vol: st.vol });
+    url: saved.url || '', vol: saved.vol ?? 70, state: 'off', title: '', src: null, station: saved.station || null };
+  const persist = () => save.set('radio', { where: st.where === 'hand' ? 'boat' : st.where, x: st.x, y: st.y, z: st.z, hd: st.hd, spot: st.spot, url: st.url, vol: st.vol, station: st.station });
   const place = () => {
     onBoat.visible = st.where === 'boat'; ground.visible = st.where === 'ground';
     if (st.where === 'ground') { ground.position.set(st.x, st.y, st.z); ground.rotation.y = st.hd; }
@@ -72,6 +81,17 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   };
   place();
 
+  // ---- stations and direct audio links: an <audio> element, no video, nothing on screen ----
+  const au = new Audio(); au.preload = 'none';
+  au.addEventListener('playing', () => { if (st.src === 'stream') { st.state = 'playing'; ui(); } });
+  au.addEventListener('waiting', () => { if (st.src === 'stream' && st.state !== 'off') { st.state = 'tuning'; ui(); } });
+  au.addEventListener('error', () => { if (st.src === 'stream' && st.state !== 'off') { st.state = 'off'; ui(); toast('that station isn\'t answering right now'); } });
+  function playStream(url, name) {
+    if (yt && yt.stopVideo) yt.stopVideo(); box.hidden = true;
+    st.src = 'stream'; st.title = name || ''; st.state = 'tuning'; curVol = -1; ui();
+    snd().static && snd().static();
+    au.src = url; au.volume = 0; au.play().catch(() => { st.state = 'off'; ui(); toast('that station isn\'t answering right now'); });
+  }
   // ---- YouTube player (loaded only when first used) ----
   let yt = null, ytReady = null, curVol = -1;
   const box = document.getElementById('ytBox');
@@ -86,8 +106,10 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   }
   const ERR = { 2: 'that link doesn\'t look right', 5: 'this video can\'t play here', 100: 'that video was removed or is private', 101: 'the owner doesn\'t allow it to play outside youtube', 150: 'the owner doesn\'t allow it to play outside youtube', 152: 'youtube won\'t play this inside the app. try the browser version', 153: 'youtube won\'t play this inside the app. try the browser version' };
   async function play() {
+    if (isAudioLink(st.url)) { st.station = null; persist(); playStream(st.url, 'your link'); return; }
     const p = parseYT(st.url);
-    if (!p) { toast('paste a youtube link first'); return; }
+    if (!p) { toast('paste a youtube link or pick a station'); return; }
+    au.pause(); st.src = 'yt'; st.station = null; persist();
     snd().static && snd().static();
     try { await loadAPI(); } catch (e) { toast('can\'t reach youtube right now'); return; }
     box.hidden = false;
@@ -111,9 +133,17 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
     else yt.loadVideoById(p.id);
     curVol = -1;
   }
-  function pause() { if (yt && yt.pauseVideo) yt.pauseVideo(); st.state = 'paused'; ui(); }
-  function resume() { if (yt && yt.playVideo) { yt.playVideo(); st.state = 'playing'; ui(); } else play(); }
-  function off() { if (yt && yt.stopVideo) yt.stopVideo(); st.state = 'off'; box.hidden = true; snd().static && snd().static(.4); ui(); }
+  function pause() { if (st.src === 'stream') au.pause(); else if (yt && yt.pauseVideo) yt.pauseVideo(); st.state = 'paused'; ui(); }
+  function resume() {
+    if (st.src === 'stream') { st.state = 'tuning'; ui(); au.play().catch(() => {}); return; }
+    if (yt && yt.playVideo) { yt.playVideo(); st.state = 'playing'; ui(); } else play();
+  }
+  function off() { au.pause(); au.removeAttribute('src'); if (yt && yt.stopVideo) yt.stopVideo(); st.state = 'off'; st.src = null; box.hidden = true; snd().static && snd().static(.4); ui(); }
+  // YouTube needs its player on screen, so it pauses when the radio panel closes; stations keep playing
+  function closePanel() {
+    panel.hidden = true;
+    if (st.src === 'yt' && (st.state === 'playing' || st.state === 'tuning')) { pause(); toast('youtube needs its player on screen, so it pauses here. stations keep playing in the background'); }
+  }
 
   // ---- the panel ----
   const panel = document.getElementById('radioPanel'), $r = id => document.getElementById(id);
@@ -121,16 +151,26 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   urlIn.value = st.url; volIn.value = st.vol;
   urlIn.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { st.url = urlIn.value.trim(); persist(); play(); } });
   urlIn.addEventListener('keyup', e => e.stopPropagation());
-  playB.onclick = () => { const v = urlIn.value.trim(); if (v !== st.url || st.state === 'off') { st.url = v; persist(); play(); } else if (st.state === 'playing') pause(); else resume(); };
+  playB.onclick = () => {
+    const v = urlIn.value.trim();
+    if (st.state === 'playing') { pause(); return; }
+    if (st.state === 'paused' && (st.src === 'stream' || v === st.url)) { resume(); return; }
+    if (v) { st.url = v; persist(); play(); return; }
+    const sta = STATIONS.find(x => x.id === st.station) || STATIONS[0]; pickStation(sta);
+  };
+  const chips = $r('rStations');
+  function pickStation(sta) { st.station = sta.id; persist(); markChips(); playStream(sta.url, sta.name); }
+  function markChips() { for (const b of chips.children) b.setAttribute('aria-pressed', b.dataset.id === st.station && st.src === 'stream'); }
+  for (const sta of STATIONS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.id = sta.id; b.textContent = sta.name; b.title = sta.by; b.onclick = () => pickStation(sta); chips.appendChild(b); }
   offB.onclick = () => off();
   volIn.oninput = () => { st.vol = +volIn.value; curVol = -1; persist(); };
-  $r('rClose').onclick = () => { panel.hidden = true; };
-  $r('ytStop').onclick = () => off();
+  $r('rClose').onclick = () => closePanel();
   let action = null;
   actB.onclick = () => { action && action(); };
   function ui() {
     playB.textContent = st.state === 'playing' ? 'pause' : 'play';
     stat.textContent = st.state === 'playing' ? (st.title ? 'playing · ' + st.title : 'playing') : st.state === 'paused' ? 'paused' : st.state === 'tuning' ? 'tuning in…' : 'off';
+    box.hidden = st.src !== 'yt' || st.state === 'off'; if (chips) markChips();
     offB.disabled = st.state === 'off';
   }
   const dist = () => { const m = getMe(); if (st.where === 'boat') return getMode() === 'sailing' ? 0 : Math.hypot(m.x - boatPos().x, m.z - boatPos().z); if (st.where === 'hand') return 0; return Math.hypot(m.x - st.x, m.z - st.z); };
@@ -154,6 +194,7 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   return {
     st, parseYT, mesh: ground, pause, resume,
     open() {
+      if (!panel.hidden) { closePanel(); return; }
       if (!reachable()) { toast('your radio is ' + where()); return; }
       refresh(); ui(); panel.hidden = false;
     },
@@ -163,10 +204,10 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
     update(dt, t, musicVol) {
       const on = st.state === 'playing' || st.state === 'tuning';
       for (const r of all) { const u = r.userData; u.dialM.emissiveIntensity += ((on ? 1.6 : .05) - u.dialM.emissiveIntensity) * Math.min(1, dt * 3); u.needle.position.x = -.04 + (parseYT(st.url)?.id?.charCodeAt(0) % 16 || 4) * .005; u.cloth.scale.setScalar(on ? 1 + Math.sin(t * 7.7) * .004 : 1); }
-      if (!panel.hidden) { const a = actionFor(); if (!!a !== !actB.hidden || (a && a[0] !== actB.textContent)) refresh(); if (!reachable()) panel.hidden = true; }
-      if (yt && yt.setVolume && st.state === 'playing') {
+      if (!panel.hidden) { const a = actionFor(); if (!!a !== !actB.hidden || (a && a[0] !== actB.textContent)) refresh(); if (!reachable()) closePanel(); }
+      if (st.state === 'playing' || st.state === 'tuning') {
         const d = dist(), fall = Math.max(0, Math.min(1, 1 - (d - 3) / 30)) ** 1.6, v = Math.round(st.vol * fall);
-        if (v !== curVol) { yt.setVolume(v); curVol = v; }
+        if (v !== curVol) { if (st.src === 'yt' && yt && yt.setVolume) yt.setVolume(v); if (st.src === 'stream') au.volume = v / 100; curVol = v; }
       }
       // the game's own music steps aside while the radio is audible
       const audible = st.state === 'playing' && curVol > 4;

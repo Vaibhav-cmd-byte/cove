@@ -47,6 +47,8 @@ export function createCampfire({ parent, at, dotTex }) {
       st.wood += add; if (st.lit) st.fuel += add * PER; showSticks();
       return add;
     },
+    // the night passes: whatever was burning is down to embers by morning
+    sleep() { if (st.lit || st.wood) { st.lit = false; st.fuel = 0; st.wood = 0; st.coals = 1; showSticks(); } },
     light() { if (st.lit || st.wood <= 0) return false; st.lit = true; st.fuel = st.wood * PER; st.ignite = 0; return true; },
     // returns how strong the fire is (0..1)
     update(dt, t, night, rain) {

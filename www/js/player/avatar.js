@@ -41,7 +41,7 @@ export function createAvatar() {
   const bundle = new THREE.Group(); bundle.position.set(0, .12, .24); chest.add(bundle);
   const bm = M(0x6a4b33), bsticks = [];
   for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .9, 6), bm); b.rotation.z = Math.PI / 2 + (i - 1) * .12; b.position.set((i - 1) * .03, i * .065, (i % 2) * .04); b.castShadow = true; b.visible = false; bundle.add(b); bsticks.push(b); }
-  let carryN = 0, held = null, holdPose = null, sipT = 0;
+  let carryN = 0, held = null, holdPose = null, sipT = 0, castK = 0, reelK = 0;
   const grip = new THREE.Group(); grip.position.set(0, -.33, .02); arms[0].el.add(grip);   // right hand
   root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
 
@@ -70,10 +70,10 @@ export function createAvatar() {
       A.el.rotation.x = lerp(A.el.rotation.x, lerp(lerp(-.18 - .25 * w, -.55, S), -1.15, C), k);
       A.el.rotation.z = lerp(A.el.rotation.z, -A.s * .9 * C, k);
       if (A === arms[0] && held) {   // right hand holds something
-        const mugP = holdPose === 'mug';
-        A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(mugP ? -.45 - S * .2 : -.05, -1.25, sipK), k);
-        A.sh.rotation.z = lerp(A.sh.rotation.z, lerp(mugP ? -.12 : -.18, .35, sipK), k);
-        A.el.rotation.x = lerp(A.el.rotation.x, lerp(mugP ? -1.15 : -.1, -1.9, sipK), k);
+        const mugP = holdPose === 'mug', rodP = holdPose === 'rod';
+        A.sh.rotation.x = lerp(A.sh.rotation.x, lerp(mugP ? -.45 - S * .2 : rodP ? -.6 + castK * -1.1 + reelK * Math.sin(t * 14) * .08 : -.05, -1.25, sipK), k);
+        A.sh.rotation.z = lerp(A.sh.rotation.z, lerp(mugP ? -.12 : rodP ? -.05 : -.18, .35, sipK), k);
+        A.el.rotation.x = lerp(A.el.rotation.x, lerp(mugP ? -1.15 : rodP ? -.55 : -.1, -1.9, sipK), k);
         A.el.rotation.z = lerp(A.el.rotation.z, 0, k);
         grip.rotation.x = -A.sh.rotation.x - A.el.rotation.x - (mugP ? 0 : 0);   // keep the cup upright
       }
@@ -90,6 +90,7 @@ export function createAvatar() {
   }
   function hold(obj, pose = 'mug') { if (held) grip.remove(held); held = obj; holdPose = pose; if (obj) { obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); grip.add(obj); } }
   function sip() { sipT = 2.4; }
+  function rodPose(cast, reel) { castK = cast; reelK = reel; }
   function setCarry(n) { carryN = n; bsticks.forEach((b, i) => { b.visible = i < n; }); }
-  return { setCarry, hold, sip, get sipping() { return sipT > 0; }, grip, root, hips, spine, chest, head, arms, legs, update };
+  return { setCarry, hold, sip, rodPose, get sipping() { return sipT > 0; }, grip, root, hips, spine, chest, head, arms, legs, update };
 }

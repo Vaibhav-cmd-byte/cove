@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export function createWalking(ctx) {
   const { scene, camera, avatar, docks, keys, tj, sound, contextButton, onBoard } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2(), look = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3();
-  let spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0;
+  let faceTo = null, faceT = 0, spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0;
   let fp = false; try { fp = localStorage.getItem('cove.walkView') === 'fp'; } catch (e) {}
   const eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = fp ? 'shoulder view' : 'first person'; };
@@ -18,6 +18,7 @@ export function createWalking(ctx) {
   const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   return {
+    face(a) { faceTo = a; faceT = 1.5; },
     get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; },
     enter(from, opts) {
       spot = opts.spot;
@@ -36,6 +37,8 @@ export function createWalking(ctx) {
       // input relative to the camera
       const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), kz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
       let ix = Math.max(-1, Math.min(1, kx + tj.x)), iz = Math.max(-1, Math.min(1, kz + tj.y));
+      if (ctx.locked && ctx.locked()) { if (Math.hypot(ix, iz) > .5) ctx.onMoveWhileLocked && ctx.onMoveWhileLocked(); ix = iz = 0; }
+      if (faceTo != null) { hd += angTo(hd, faceTo) * Math.min(1, dt * 5); if (fp && faceT > 0) camYaw += angTo(camYaw, faceTo) * Math.min(1, dt * 3); faceT -= dt; }
       const mag = Math.min(1, Math.hypot(ix, iz));
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
       const wx = fx * iz + rx * ix, wz = fz * iz + rz * ix, wl = Math.hypot(wx, wz) || 1;

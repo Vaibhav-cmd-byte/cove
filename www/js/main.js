@@ -21,6 +21,9 @@ import { createSitting } from './modes/sitting.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
+import { createFishing } from './activities/fishing.js';
+import { createCooking } from './activities/cooking.js';
+import { save as store } from './core/save.js';
 import { createYoga } from './activities/yoga.js';
 import { ABOVE, aboveWater, tileGrid, splitInstances, createDynRes } from './core/perf.js';
 import { createRadio } from './activities/radio.js';
@@ -355,9 +358,90 @@ homeSpot.blocks = homeCamp.blocks;
 const campfire = createCampfire({ parent: scene, at: homeCamp.fire, dotTex });
 const firewood = createFirewood({ scene, H, spot: homeSpot });
 let carry = 0, hintWood = false;
+// gentle invitations: a line now and then about what's nice to do at this time of day. never more than one every few minutes
+const inv = { t: 30, last: performance.now(), done: {} };
+function invitations(dt) {
+  if ((inv.t -= dt) > 0 || !started) return; inv.t = 20;
+  if (performance.now() - inv.last < 240000) return;
+  const m = S.mood, at = modes.name, home = walk.spot === homeSpot && at !== 'sailing';
+  const say = (id, msg) => { if (inv.done[id]) return false; inv.done[id] = 1; inv.last = performance.now(); toast(msg, 6500); return true; };
+  if (m === 'golden' && at === 'sailing' && Math.hypot(st.x - homeSpot.moor[0], st.z - homeSpot.moor[1]) > 60) say('gold', 'the light is turning gold. home camp faces the sunset');
+  else if (m === 'sunrise' && !fishing.active) say('dawnfish', 'first light. the fish bite well now');
+  else if (m === 'night' && home && !campfire.st.lit) say('nightfire', 'it\'s dark. a small fire would be nice');
+  else if (m === 'dusk' && at === 'sailing') say('duskdeer', 'dusk. the deer come down to drink at the meadow');
+  else if (m === 'night' && home && campfire.st.lit) say('sleep', 'the tent is ready whenever you are');
+  else if (cooking.basket.length && home && campfire.st.lit && !cooking.st.fish) say('cook', 'there\'s a fish in the basket, and the fire is going');
+}
 function toast(msg, ms = 4500) { const n = $('toast'); n.textContent = msg; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), ms); }
-const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => sound, toast });
-const nearWater = { ok: false, x: 0, z: 0 };
+const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => sound, toast, onPour: k => moment(k, 'first ' + k + ' by the fire') });
+const nearWater = { ok: false, x: 0, z: 0, dir: null };
+
+// ---- moments: a quiet record of firsts, shown in the journal ----
+const moments = store.get('moments', []);
+function moment(id, text) {
+  if (moments.some(m => m.id === id)) return;
+  moments.push({ id, text, mood: S.mood, at: Date.now() }); store.set('moments', moments);
+  sound.chime && sound.chime(); renderJournal();
+}
+// one quick question with two answers, as pills above the round button
+function choose(opts) {
+  const el = $('choice'); el.innerHTML = '';
+  for (const o of opts) { const b = document.createElement('button'); b.type = 'button'; b.textContent = o.label; b.onclick = e => { e.stopPropagation(); el.hidden = true; o.run(); }; el.appendChild(b); }
+  el.hidden = false; clearTimeout(choose.t); if (opts.timeout) choose.t = setTimeout(() => { el.hidden = true; opts.timeout(); }, 12000);
+}
+// ---- fishing ----
+const fishing = createFishing({ scene, H, snd: () => sound, toast, ripple: (x, z, s, r) => taps.push({ x, z, s, r }), getMood: () => S.mood, onLanded: landed });
+const rodG = new THREE.Group(), rodTip = new THREE.Object3D();
+{ const m = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: .5 }); const r = new THREE.Mesh(new THREE.CylinderGeometry(.007, .016, 2.1, 6), m); r.position.y = .95; r.castShadow = true; rodG.add(r);
+  const reel = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .045, 10), new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: .4, metalness: .6 })); reel.rotation.z = Math.PI / 2; reel.position.set(.04, .12, 0); rodG.add(reel);
+  rodTip.position.y = 2; rodG.add(rodTip); rodG.rotation.x = 1.05; }
+let rodHeld = false;
+const footFishing = () => fishing.active && !fishing.st.onBoat;
+function hands() { return carry > 0 ? 'sticks' : radio.holding ? 'radio' : brew.holding() || (cooking.holding ? 'plate' : footFishing() ? 'rod' : null); }
+function startFootFishing() {
+  if (nearWater.dir == null) return;
+  const p = walk.pos, a = nearWater.dir; let L = 11; while (L > 5 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.7) L -= 1;
+  avatar.hold(rodG, 'rod'); rodHeld = true; walk.face(a);
+  fishing.start({ tip: v => rodTip.getWorldPosition(v), target: new THREE.Vector3(p.x + Math.sin(a) * L, 0, p.z + Math.cos(a) * L), onBoat: false });
+}
+const _ft = new THREE.Vector3();
+function startBoatFishing() {
+  const tgt = crew.localToWorld(new THREE.Vector3(0, 0, 9)); tgt.y = 0;
+  if (H(tgt.x, tgt.z) > -.8) { toast('too shallow here. drift out a little'); return; }
+  contextButton.withdraw('bfish');
+  fishing.start({ tip: v => { angler.rod.updateMatrixWorld(); return v.copy(angler.tip).applyMatrix4(angler.rod.matrixWorld); }, target: tgt, onBoat: true });
+}
+function landed(c, kg, keep) {
+  if (keep === null) {   // just landed: keep it or let it go?
+    sound.chime && sound.chime(); toast('a ' + c.sp + ', ' + kg + ' kg', 6000);
+    choose([{ label: 'keep it', run: () => fishing.keep(true) }, { label: 'let it go', run: () => fishing.keep(false) }]);
+    return;
+  }
+  const first = !journal[c.sp]; journal[c.sp] = { n: (journal[c.sp] ? journal[c.sp].n : 0) + 1, when: S.mood }; saveJ(); renderJournal();
+  if (first) setTimeout(() => toast('new in your journal: ' + c.sp), 2200);
+  moment('catch:' + c.sp, 'caught a ' + c.sp + ', ' + kg + ' kg' + (keep ? '' : ', and let it go'));
+  if (keep) { cooking.addToBasket(c, kg); toast(cooking.basket.length > 1 ? 'into the basket. ' + cooking.basket.length + ' fish now' : 'into the basket. cook it over the fire at home camp'); }
+}
+const cooking = createCooking({ scene, camp: homeCamp, avatar, snd: () => sound, toast, fireK: () => campfire.st.k, handsFree: () => !hands(), onMoment: moment });
+// ---- sleep: the tent at night ----
+const tentFront = (() => { const [tx, , tz] = homeCamp.tent, [fx, , fz] = homeCamp.fire, d = Math.hypot(fx - tx, fz - tz); return [tx + (fx - tx) / d * 1.9, tz + (fz - tz) / d * 1.9]; })();
+let days = store.get('days', 1);
+function goSleep() {
+  if (!['dusk', 'night'].includes(S.mood)) { toast('it\'s still light out. come back when the sky turns dark'); return; }
+  const f = $('fade'), tx = $('fadeTxt'); f.style.transitionDuration = '2.6s'; tx.textContent = 'goodnight'; f.classList.add('on');
+  contextButton.withdraw('sleep');
+  setTimeout(() => {
+    campfire.sleep(); brew.st.heat = 0; for (const s2 of firewood.sticks) if (!s2.mesh.visible) s2.place();
+    S.mood = 'sunrise'; setMood('sunrise', true); apply();
+    walk.exit('walking'); walk.enter('walking', { spot: homeSpot, at: tentFront, hd: homeCamp.seat.hd });   // step out of the tent
+    days++; store.set('days', days); tx.textContent = 'day ' + days + '. good morning';
+    setTimeout(() => {
+      f.classList.remove('on');
+      setTimeout(() => { tx.textContent = ''; f.style.transitionDuration = ''; }, 3200);
+      toast('morning. mist on the water, and the fire is down to embers', 6500); moment('sleep', 'first night in the tent');
+    }, 3600);
+  }, 2800);
+}
 let radioWas = false, paused = false;   // true while the yoga mat is open: Cove draws nothing
 const yoga = createYoga({ scene, spot: homeSpot, getMood: () => S.mood,
   onOpen: () => { paused = true; $('radioPanel').hidden = true; const rs = radio.st, on = rs.state === 'playing' || rs.state === 'tuning'; radioWas = on && rs.src === 'stream'; if (on) radio.pause();   // stations come back afterwards; YouTube stays paused, it needs its panel
@@ -368,21 +452,29 @@ window.__coveBack = () => yoga.back();   // called by the Android back button
 addEventListener('keydown', e => { if (e.code === 'Escape') yoga.back(); });
 homeSpot.acts = [
   yoga.act,
-  ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 || radio.holding }),
-  { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
-  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle' && !radio.holding, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
+  ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 || radio.holding || cooking.holding || footFishing() }),
+  ...cooking.acts(),
+  { id: 'sleep', pri: 5, x: tentFront[0], z: tentFront[1], r: 1.9, label: () => ['dusk', 'night'].includes(S.mood) ? 'sleep in the tent' : 'rest in the tent', on: () => !hands(), run: () => goSleep() },
+  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle' && !radio.holding && !footFishing(), run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
   { id: 'fire', pri: 4, x: homeCamp.fire[0], z: homeCamp.fire[2], r: 2.1,
     label: () => carry ? 'add wood' : 'light fire',
     on: () => carry ? campfire.room > 0 : campfire.st.wood > 0 && !campfire.st.lit,
     run: () => {
       if (carry) { const n = campfire.addWood(carry); carry -= n; avatar.setCarry(carry); sound.pick && sound.pick(); if (!campfire.st.lit) toast(campfire.st.wood >= 3 ? 'that\'s a good little stack. light it when you\'re ready' : 'a few more sticks would help'); }
-      else if (campfire.light()) { sound.strike && sound.strike(); toast('it catches. sit a while'); }
+      else if (campfire.light()) { sound.strike && sound.strike(); toast('it catches. sit a while'); moment('fire', 'first fire at home camp'); }
     } },
   ...firewood.sticks.map((s, i) => ({ id: 'stick' + i, pri: 3, get x() { return s.x; }, get z() { return s.z; }, r: 1.6,
-    label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding() && !radio.holding,
+    label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding() && !radio.holding && !cooking.holding && !footFishing(),
     run: () => { firewood.take(s); carry++; avatar.setCarry(carry); sound.pick && sound.pick(); if (carry === 3) toast('arms full. take them to the fire ring'); } })),
 ];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
+// things you can do at any shore you've tied up at
+const commonActs = [
+  { id: 'fish', pri: 2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'fish here', on: () => nearWater.ok && nearWater.dir != null && !hands(), run: () => startFootFishing() },
+  { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
+  { id: 'eat', pri: 1.2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'eat', on: () => cooking.st.plate && cooking.st.bites > 0, run: () => cooking.eat() },
+];
+for (const s2 of docks.spots) s2.acts = [...(s2.acts || []), ...commonActs];
 
 // ---- family camp ----
 const camp = new THREE.Group(); scene.add(camp);
@@ -569,6 +661,8 @@ function binoStep() {
   }
 }
 function renderJournal() {
+  const mm = typeof moments !== 'undefined' ? moments : [];
+  $('jMoments').innerHTML = mm.length ? mm.slice().reverse().map(m => `<li><b>${m.text}</b><span>${new Date(m.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · ${m.mood}</span></li>`).join('') : '<li><span>your firsts will gather here: a fire, a cup, a catch, a night in the tent</span></li>';
   const got = SPECIES.filter(([n]) => journal[n]).length;
   $('jCount').textContent = got + ' of ' + SPECIES.length + ' spotted';
   $('jList').innerHTML = SPECIES.map(([n, kind, note]) => { const j = journal[n];
@@ -591,6 +685,7 @@ $('binoBtn').onclick = () => setBino(!bino.on);
 $('binoDone').onclick = () => setBino(false);
 $('binoZoom').oninput = e => { bino.zoom = +e.target.value; };
 $('jOpen').onclick = () => { renderJournal(); $('journal').hidden = false; };
+$('journalB').onclick = () => { renderJournal(); $('journal').hidden = false; };
 $('jClose').onclick = () => { $('journal').hidden = true; };
 addEventListener('wheel', e => { if (bino.on) { bino.zoom = Math.max(2, Math.min(14, bino.zoom * (e.deltaY > 0 ? .9 : 1.1))); $('binoZoom').value = bino.zoom; } }, { passive: true });
 addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat && modes.name === 'sailing') setBino(!bino.on); });
@@ -639,11 +734,29 @@ function worldStep(dt, t) {
   firewood.update(dt, me.x, me.z);
   const hk = campfire.update(dt, t, curP ? curP.night : 0, ra);
   if (modes.name === 'walking') {   // are you standing at the water's edge (or on the jetty)?
-    const p = walk.pos, g = docks.groundAt(homeSpot, p.x, p.z); let wet = g && g.surf === 'wood';
+    const sp2 = walk.spot, p = walk.pos, g = docks.groundAt(sp2, p.x, p.z); let wet = g && g.surf === 'wood';
     if (!wet && H(p.x, p.z) < 1.3) for (let i = 0; i < 8 && !wet; i++) { const a = i / 8 * 6.283; if (H(p.x + Math.sin(a) * 2.2, p.z + Math.cos(a) * 2.2) < -.25) wet = true; }
-    nearWater.ok = !!wet && walk.spot === homeSpot; nearWater.x = p.x; nearWater.z = p.z;
+    nearWater.ok = !!wet; nearWater.x = p.x; nearWater.z = p.z;
+    if (wet && (fishing.active || (nearWater.t = (nearWater.t || 0) - dt) > 0)) {} else if (wet) {   // which way is open, deeper water? (checked twice a second)
+      nearWater.t = .5; let best = null, bs = 1e9;
+      for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283; let sc = 0; for (const L of [4, 7, 10]) sc += H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L); if (sc < bs) { bs = sc; best = a; } }
+      nearWater.dir = bs < -2.4 ? best : null;
+    }
   } else nearWater.ok = false;
   radio.update(dt, t);
+  // fishing: the line, the float, the round button, and the rod in your hand
+  fishing.update(dt, t);
+  const fl = fishing.label; if (fishing.active && fl) contextButton.offer('fishing', fl, () => fishing.tap(), 9); else contextButton.withdraw('fishing');
+  if (footFishing()) { const fs = fishing.st; avatar.rodPose(fs.state === 'cast' ? Math.sin(Math.min(1, fs.t / 1.1) * Math.PI) : 0, fs.state === 'reel' ? 1 : 0); }
+  if (!fishing.active && rodHeld) { rodHeld = false; avatar.rodPose(0, 0); avatar.hold(null); }
+  angler.line.visible = angler.bob.visible = !(fishing.active && fishing.st.onBoat);
+  if (modes.name === 'sailing' && started && !st.dock && !st.moored && !bino.on) {
+    const spd = Math.hypot(st.vx, st.vz);
+    if (!fishing.active) { if (spd < .7 && !S.cruise) contextButton.offer('bfish', 'cast a line', startBoatFishing, .5); else contextButton.withdraw('bfish'); }
+    else if (fishing.st.onBoat && spd > 1.3 && fishing.st.state !== 'caught') fishing.stop();
+  } else contextButton.withdraw('bfish');
+  cooking.update(dt, t, camera.position);
+  invitations(dt);
   brew.update(dt, t, hk, camera, (modes.name === 'walking' && walk.fp) || (modes.name === 'sitting' && sit.fp));
   if (camp.visible) {
     const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
@@ -1374,13 +1487,15 @@ function dockStep(dt) {
   }
 }
 function board(spot) {
+  fishing.stop(true);
   fadeThen(() => {
     radio.toBoat(); modes.set('sailing'); st.moored = null;
     st.hd = spot.hd + Math.PI; st.x -= spot.dir[0] * 4; st.z -= spot.dir[1] * 4; st.camYaw = 0; st.thr = 0;
     camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
   });
 }
-const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board });
+const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board,
+  locked: () => footFishing(), onMoveWhileLocked: () => { if (['wait', 'cast'].includes(fishing.st.state)) fishing.stop(); } });
 
 modes.register('sailing', {
   enter() { crew.visible = true; apply(); },
@@ -1408,9 +1523,11 @@ $('passT').onclick = () => sit.passTime();
 $('standB').onclick = () => { if (modes.name === 'sitting') fadeSoft(() => modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd })); };
 modes.register('sitting', {
   enter(from, o) { crew.visible = false; sit.enter(from, o); },
-  exit(to) { contextButton.withdraw('sip'); sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
+  exit(to) { contextButton.withdraw('sip'); contextButton.withdraw('eat'); sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
   update(dt, t) {
     if (brew.st.mug === 'hand' && brew.st.sips > 0) contextButton.offer('sip', 'sip', () => brew.sip(), 3); else contextButton.withdraw('sip');
+    if (cooking.st.plate && cooking.st.bites > 0) contextButton.offer('eat', 'eat', () => cooking.eat(), 3.5); else contextButton.withdraw('eat');
+    if (S.mood === 'sunrise') moment('dawnlog', 'watched the sun come up from the log');
     const sp = step(dt, t); sit.update(dt, t); camOverride(); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
 });
 const radio = createRadio({
@@ -1419,7 +1536,7 @@ const radio = createRadio({
   busyHands: () => carry > 0 || !!brew.holding(), getMode: () => modes.name, getSpot: () => walk.spot,
 });
 $('radioBtn').onclick = () => radio.open();
-window.__dock = { radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+window.__dock = { fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 let frameN = 0;

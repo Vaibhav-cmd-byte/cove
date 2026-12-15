@@ -23,7 +23,7 @@ function makeMug(col = 0x3d6b73) {
   return g;
 }
 
-export function createBrew({ scene, H, camp, avatar, dotTex, snd, toast }) {
+export function createBrew({ scene, H, camp, avatar, dotTex, snd, toast, onPour }) {
   const [fx, fy, fz] = camp.fire, [cx, cy, cz] = camp.crate;
   // grate over the fire ring
   const grate = new THREE.Group(); grate.position.set(fx, fy, fz); scene.add(grate);
@@ -77,7 +77,7 @@ export function createBrew({ scene, H, camp, avatar, dotTex, snd, toast }) {
     el.hidden = false; clearTimeout(choose.t); choose.t = setTimeout(() => { el.hidden = true; }, 9000);
   }
   function pour(kind) {
-    st.drink = kind; st.sips = 5; st.mug = 'hand'; st.water = Math.max(0, st.water - 1);
+    st.drink = kind; st.sips = 5; st.mug = 'hand'; st.water = Math.max(0, st.water - 1); onPour && onPour(kind);
     snd().pour && snd().pour(); sync();
     toast(kind === 'chai' ? 'masala chai, ginger and cardamom. sip it slow' : 'black coffee, strong and hot. sip it slow');
   }

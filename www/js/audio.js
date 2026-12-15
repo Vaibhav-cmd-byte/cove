@@ -194,6 +194,12 @@ export class Sound {
   sip() { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 2400, 1.2, .35, .008, 0); this.burst('lowpass', 300, .7, .12, .012, 0, .45); } }
   // radio tuning: a short sweep of static and a whistle
   static(k = 1) { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.burst('bandpass', 1600, .4, .9 * k, .03 * k, 0); this.burst('bandpass', 3800, .6, .5 * k, .012 * k, 0, .15); this.tone(900, 2400, t + .1, .5 * k, .006 * k, 0, 5000); } }
+  // fishing: the whip of a cast, the reel ticking, a tug on the line
+  cast() { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 2200, .8, .35, .02, 0); this.burst('highpass', 5000, .7, .2, .006, 0, .05); } }
+  reel() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; for (let i = 0; i < 26; i++) this.tone(2400 + Math.random() * 300, 1800, t + i * .11 + Math.random() * .02, .02, .007, .15, 6000); } }
+  bite() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(180, 90, t, .18, .03, 0, 800); this.burst('lowpass', 600, .7, .25, .02, 0, .02); } }
+  // fish on the grate
+  sizzle(k = 1, dist = 3) { if (this.ctx && this.ctx.state === 'running') { const v = Math.min(1.5, k) * Math.max(0, 1 - dist / 16) ** 2; if (v < .01) return; this.burst('highpass', 3500 + Math.random() * 1500, .6, .35 + Math.random() * .3, .01 * v, Math.random() * .3 - .15); this.burst('bandpass', 7000, .8, .15, .004 * v, 0, .1); } }
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 

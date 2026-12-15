@@ -11,6 +11,7 @@ export function createFirewood({ scene, H, spot, count = 12 }) {
   const free = p => {
     if (Math.hypot(p[0] - A.x, p[1] - A.z) > A.r - 1.5) return false;
     const h = H(p[0], p[1]); if (h < 1.8) return false;
+    if (spot.isFree && !spot.isFree(p[0], p[1])) return false;
     for (const b of spot.blocks || []) if (Math.hypot(p[0] - b.x, p[1] - b.z) < b.r + (b.len || 0) + 1) return false;
     return true;
   };

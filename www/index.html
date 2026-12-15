@@ -24,6 +24,23 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #fade.on{opacity:1}
 #choice{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 172px);display:flex;gap:8px;z-index:6}#choice[hidden]{display:none}#choice button{min-height:48px;min-width:84px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.55);background:rgba(20,30,32,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:15px}
 #standB{display:none!important}body.sit #standB{display:inline-block!important}
+#radioPanel{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(440px,calc(100vw - 24px));padding:14px 16px 16px;border-radius:22px;background:rgba(32,20,12,.82);border:1px solid rgba(240,200,140,.3);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9;display:grid;gap:10px;text-transform:none}
+#radioPanel[hidden]{display:none}
+#radioPanel header{display:flex;justify-content:space-between;align-items:center}
+#radioPanel h2{margin:0;font:500 20px "Red Hat Display",sans-serif;color:#f3d79a;text-transform:lowercase}
+#rStat{font-size:12px;color:rgba(243,215,154,.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%}
+#rUrl{width:100%;min-height:44px;border-radius:12px;border:1px solid rgba(240,200,140,.35);background:rgba(0,0,0,.25);color:#f6ead4;padding:0 12px;font:14px "Red Hat Text",sans-serif;-webkit-user-select:text;user-select:text}
+#radioPanel .row2{display:flex;gap:8px;align-items:center}
+#radioPanel button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(240,200,140,.4);background:rgba(240,200,140,.1);color:#f6ead4;text-transform:lowercase}
+#radioPanel button:disabled{opacity:.35}
+#rPlay{background:rgba(243,180,90,.3)!important}
+#rVol{flex:1;accent-color:#e0a050}
+#ytBox{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));width:216px;padding:8px;border-radius:16px;background:#4a2c18;border:2px solid #c59a52;box-shadow:0 6px 24px rgba(0,0,0,.4);z-index:6}
+#ytBox[hidden]{display:none}
+#ytBox iframe,#ytPlayer{display:block;width:200px;height:200px;border-radius:8px}
+#ytBox .yb{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:#f3d79a}
+#ytStop{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(240,200,140,.5);background:none;color:#f3d79a}
+body.walk #ytBox{bottom:max(12px,env(safe-area-inset-bottom))}
 #passT{display:none!important}body.sit #passT{display:inline-block!important}body.sit #night{display:none!important}
 body.walk #spd,body.walk #cruise,body.walk #motor,body.walk #binoBtn,body.walk #helmui{display:none!important}
 </style>
@@ -51,7 +68,7 @@ body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointe
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
 </style>
 <div id="hud"><h1>cove</h1><p id="hint">no rush. just water.</p><div id="fps" hidden></div></div>
-<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="passT" type="button">let time pass</button><button id="standB" type="button">stand up</button><button id="set" type="button">settings</button></div>
+<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="passT" type="button">let time pass</button><button id="standB" type="button">stand up</button><button id="radioBtn" type="button">radio</button><button id="set" type="button">settings</button></div>
 <style>
 #helmui{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #helmui[hidden]{display:none}
@@ -70,6 +87,14 @@ body.bino #ctx,body.zen #ctx{display:none}
 </style>
 <button id="ctx" type="button" hidden><span></span></button>
 <div id="choice" hidden></div>
+<div id="radioPanel" hidden role="dialog" aria-label="radio">
+  <header><h2>radio</h2><span id="rStat">off</span><button id="rClose" type="button">close</button></header>
+  <input id="rUrl" type="url" inputmode="url" placeholder="paste a youtube link" autocomplete="off" spellcheck="false">
+  <div class="row2"><button id="rPlay" type="button">play</button><button id="rOff" type="button">off</button><label for="rVol" style="font-size:13px;color:#f3d79a">vol</label><input id="rVol" type="range" min="0" max="100" step="1" value="70"></div>
+  <button id="rAct" type="button" hidden></button>
+</div>
+<div id="ytBox" hidden><div id="ytPlayer"></div><div class="yb"><span>on the radio</span><button id="ytStop" type="button">turn off</button></div></div>
+
 <style>
 #notice{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(520px,54vw);padding:9px 16px;border-radius:16px;background:rgba(12,22,26,.62);border:1px solid rgba(255,255,255,.16);color:var(--ink);font-size:13px;line-height:1.35;text-align:center;z-index:7;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);pointer-events:none}
 #notice[hidden]{display:none}

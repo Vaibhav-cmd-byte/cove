@@ -21,6 +21,7 @@ import { createSitting } from './modes/sitting.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
+import { createRadio } from './activities/radio.js';
 
 const $ = id => document.getElementById(id);
 
@@ -172,6 +173,7 @@ float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){f
 const terrain = new THREE.Mesh(tg, tMat); terrain.receiveShadow = true; scene.add(terrain);
 
 // ================= trees, rocks =================
+const obst = [];   // trunks and boulders you can't walk through: {x, z, r, m: mesh, i: instance}
 const forest = [];
 {
   const pineG = mergeGeometries([new THREE.ConeGeometry(2.6, 5, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(2, 4.4, 8).translate(0, 6.2, 0), new THREE.ConeGeometry(1.3, 3.6, 8).translate(0, 8.6, 0)]);
@@ -201,8 +203,8 @@ const forest = [];
     const gx = H(x + 1, z) - H(x - 1, z), gz = H(x, z + 1) - H(x, z - 1); if (Math.hypot(gx, gz) * .5 > .65) return;
     if (fbm(x * .012, z * .012, 2) < -.25) return;
     const s = .7 + rnd() * .7; o.position.set(x, h - .4, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s, s * (.85 + rnd() * .5), s); o.updateMatrix();
-    if (rnd() < .5 && np < N) { P.setMatrixAt(np, o.matrix); PT.setMatrixAt(np, o.matrix); c.setRGB(.05 + rnd() * .05, .12 + rnd() * .07, .06 + rnd() * .03); P.setColorAt(np++, c); }
-    else if (nb < N) { B.setMatrixAt(nb, o.matrix); BT.setMatrixAt(nb, o.matrix); c.setRGB(.09 + rnd() * .08, .17 + rnd() * .1, .04 + rnd() * .03); B.setColorAt(nb++, c); }
+    if (rnd() < .5 && np < N) { obst.push({ x, z, r: .3 * s + .15, m: PT, i: np }); P.setMatrixAt(np, o.matrix); PT.setMatrixAt(np, o.matrix); c.setRGB(.05 + rnd() * .05, .12 + rnd() * .07, .06 + rnd() * .03); P.setColorAt(np++, c); }
+    else if (nb < N) { obst.push({ x, z, r: .3 * s + .15, m: BT, i: nb }); B.setMatrixAt(nb, o.matrix); BT.setMatrixAt(nb, o.matrix); c.setRGB(.09 + rnd() * .08, .17 + rnd() * .1, .04 + rnd() * .03); B.setColorAt(nb++, c); }
   };
   for (const [cx, cz, r] of ISLANDS) for (let i = 0; i < 260; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d); }
   for (let i = 0; i < 16000 && np + nb < 2 * N - 10; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
@@ -216,7 +218,7 @@ const forest = [];
   for (let i = 0; i < 20000 && nr < 400; i++) {
     const x = (rnd() - .5) * 700, z = (rnd() - .5) * 700, h = H(x, z); if (h < -1.2 || h > 4) continue;
     const s = .5 + rnd() * rnd() * 3.2; o.position.set(x, h - s * .3, z); o.rotation.set(rnd() * .5, rnd() * 6.28, rnd() * .5); o.scale.set(s, s, s); o.updateMatrix();
-    R.setMatrixAt(nr, o.matrix); const g = .2 + rnd() * .12; c.setRGB(g, g * .97, g * .9); R.setColorAt(nr++, c);
+    if (s > .9) obst.push({ x, z, r: s * .8, m: R, i: nr }); R.setMatrixAt(nr, o.matrix); const g = .2 + rnd() * .12; c.setRGB(g, g * .97, g * .9); R.setColorAt(nr++, c);
   }
   R.castShadow = R.receiveShadow = true; R.userData.full = nr; R.count = nr; scene.add(R); forest.push(R);
 }
@@ -336,6 +338,14 @@ function findShore(a0, spread, inlandH) {
 const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
 world.deer = findShore(Math.atan2(.35, .94), .5, .9);
 const docks = createDocks({ scene, H, ISLANDS, world, findShore });
+const obstGrid = new Map(); for (const o of obst) { const k = Math.floor(o.x / 6) + ',' + Math.floor(o.z / 6); if (!obstGrid.has(k)) obstGrid.set(k, []); obstGrid.get(k).push(o); }
+function blockedAt(x, z) {
+  const gx = Math.floor(x / 6), gz = Math.floor(z / 6);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = obstGrid.get((gx + i) + ',' + (gz + j)); if (c) for (const o of c) if (o.i < o.m.count && Math.hypot(x - o.x, z - o.z) < o.r) return true; }
+  return false;
+}
+docks.setObstacles(blockedAt);
+for (const s of docks.spots) s.isFree = (x, z) => !blockedAt(x, z);
 const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
 const homeSpot = docks.spots[0], homeCamp = createHomeCamp({ scene, H, spot: homeSpot });
 homeSpot.blocks = homeCamp.blocks;
@@ -346,9 +356,9 @@ function toast(msg, ms = 4500) { const n = $('toast'); n.textContent = msg; n.cl
 const brew = createBrew({ scene, H, camp: homeCamp, avatar, dotTex, snd: () => sound, toast });
 const nearWater = { ok: false, x: 0, z: 0 };
 homeSpot.acts = [
-  ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 }),
+  ...brew.acts({ nearWater, fireK: () => campfire.st.k, busyHands: () => carry > 0 || radio.holding }),
   { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
-  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle', run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
+  { id: 'sit', label: 'sit down', pri: 2.5, x: homeCamp.seat.x, z: homeCamp.seat.z, r: 1.7, on: () => !carry && brew.holding() !== 'kettle' && !radio.holding, run: () => fadeSoft(() => modes.set('sitting', { seat: homeCamp.seat })) },
   { id: 'fire', pri: 4, x: homeCamp.fire[0], z: homeCamp.fire[2], r: 2.1,
     label: () => carry ? 'add wood' : 'light fire',
     on: () => carry ? campfire.room > 0 : campfire.st.wood > 0 && !campfire.st.lit,
@@ -357,7 +367,7 @@ homeSpot.acts = [
       else if (campfire.light()) { sound.strike && sound.strike(); toast('it catches. sit a while'); }
     } },
   ...firewood.sticks.map((s, i) => ({ id: 'stick' + i, pri: 3, get x() { return s.x; }, get z() { return s.z; }, r: 1.6,
-    label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding(),
+    label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding() && !radio.holding,
     run: () => { firewood.take(s); carry++; avatar.setCarry(carry); sound.pick && sound.pick(); if (carry === 3) toast('arms full. take them to the fire ring'); } })),
 ];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
@@ -621,6 +631,7 @@ function worldStep(dt, t) {
     if (!wet && H(p.x, p.z) < 1.3) for (let i = 0; i < 8 && !wet; i++) { const a = i / 8 * 6.283; if (H(p.x + Math.sin(a) * 2.2, p.z + Math.cos(a) * 2.2) < -.25) wet = true; }
     nearWater.ok = !!wet && walk.spot === homeSpot; nearWater.x = p.x; nearWater.z = p.z;
   } else nearWater.ok = false;
+  radio.update(dt, t);
   brew.update(dt, t, hk, camera, (modes.name === 'walking' && walk.fp) || (modes.name === 'sitting' && sit.fp));
   if (camp.visible) {
     const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
@@ -1350,7 +1361,7 @@ function dockStep(dt) {
 }
 function board(spot) {
   fadeThen(() => {
-    modes.set('sailing'); st.moored = null;
+    radio.toBoat(); modes.set('sailing'); st.moored = null;
     st.hd = spot.hd + Math.PI; st.x -= spot.dir[0] * 4; st.z -= spot.dir[1] * 4; st.camYaw = 0; st.thr = 0;
     camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
   });
@@ -1364,9 +1375,10 @@ modes.register('sailing', {
 modes.register('walking', {
   enter(from, o) { crew.visible = false; walk.enter(from, o); },
   exit() { walk.exit(); },
-  update(dt, t) { const sp = step(dt, t); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; return sp; },
+  update(dt, t) { const sp = step(dt, t); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; camOverride(); return sp; },
 });
 // a softer, quicker dip to black for small moves (sitting down, standing up)
+function camOverride() { const c = window.__camOverride; if (c) { camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); } }   // test hook
 function fadeSoft(fn) { const f = $('fade'); f.style.transitionDuration = '.35s'; f.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => { f.classList.remove('on'); setTimeout(() => f.style.transitionDuration = '', 400); }, 80); }, 380); }
 const sit = createSitting({
   camera, avatar, contextButton, H, isFp: () => walk.fp,
@@ -1385,9 +1397,15 @@ modes.register('sitting', {
   exit(to) { contextButton.withdraw('sip'); sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
   update(dt, t) {
     if (brew.st.mug === 'hand' && brew.st.sips > 0) contextButton.offer('sip', 'sip', () => brew.sip(), 3); else contextButton.withdraw('sip');
-    const sp = step(dt, t); sit.update(dt, t); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
+    const sp = step(dt, t); sit.update(dt, t); camOverride(); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
 });
-window.__dock = { sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+const radio = createRadio({
+  scene, H, boat, avatar, docks, toast, snd: () => sound,
+  getMe: () => modes.name === 'walking' ? { x: walk.pos.x, y: walk.pos.y, z: walk.pos.z, hd: walk.hd } : modes.name === 'sitting' ? { x: homeCamp.seat.x, y: homeCamp.seat.y, z: homeCamp.seat.z, hd: homeCamp.seat.hd } : { x: st.x, y: st.y, z: st.z, hd: st.hd },
+  busyHands: () => carry > 0 || !!brew.holding(), getMode: () => modes.name, getSpot: () => walk.spot,
+});
+$('radioBtn').onclick = () => radio.open();
+window.__dock = { radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 function frame() {

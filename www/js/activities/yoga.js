@@ -24,7 +24,7 @@ export function createYoga({ scene, spot, getMood, onOpen, onClose }) {
     frame.src = new URL('../../yoga/index.html', import.meta.url).href + '#cove-' + (LIGHT[getMood()] || 'gold');
     document.body.append(frame); onOpen(); frame.onload = () => frame?.focus();
   }
-  function close() { if (!frame) return; const f = frame; frame = null; f.remove(); onClose(); }
+  function close() { if (!frame) return; const f = frame; frame = null; try { window.CoveVoice ? window.CoveVoice.stop() : window.speechSynthesis?.cancel(); } catch (e) {} f.remove(); onClose(); }
   addEventListener('message', e => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin || e.data?.type !== 'sukoon') return;
     const y = save.get('yoga', { breaths: 0, min: 0 });

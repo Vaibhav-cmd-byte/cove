@@ -7,7 +7,7 @@ A small, good-looking lake you drive a boat around. Built with three.js, runs in
 - Islands, forests that sway in the wind, shoreline rocks, birds, drifting clouds, sun glow and soft shadows
 - The boat floats on the waves, banks into turns and can't leave the water
 - Procedural sound: outboard motor, lapping water, hull slaps, wind, songbirds, a koel and insects
-- A yoga mat on the home jetty: sit down for Sukoon, a full-screen breathing, yoga and let-it-go space (`www/yoga/`)
+- A yoga mat on the home jetty: sit down for Sukoon, a full-screen breathing and let-it-go space with a guided yoga class (`www/yoga/`)
 - Graphics presets Low, Medium, High and Ultra, plus custom settings (resolution, reflections, refraction, shadows, wave detail, forest density, glow, clouds, anti-aliasing, FPS counter)
 
 **Controls**

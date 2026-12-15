@@ -23,6 +23,9 @@ jobs:
         run: |
           npx cap add android
           cp android-extra/MainActivity.java android/app/src/main/java/com/vaibhav/cove/MainActivity.java
+          cp android-extra/Voice.java android/app/src/main/java/com/vaibhav/cove/Voice.java
+          # let the app find the phone's text-to-speech engine (Android 11+)
+          sed -i 's|</manifest>|    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>\n</manifest>|' android/app/src/main/AndroidManifest.xml
           sed -i 's|android:name=".MainActivity"|android:name=".MainActivity" android:screenOrientation="sensorLandscape"|' android/app/src/main/AndroidManifest.xml
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for d in android/app/src/main/res/mipmap-*; do

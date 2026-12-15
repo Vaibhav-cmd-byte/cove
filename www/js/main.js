@@ -303,11 +303,11 @@ motes.frustumCulled = false; scene.add(motes);
 const birds = [];
 {
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, .28, 0, 0, -.22, 1.15, 0, -.12], 3)); wg.computeVertexNormals();
-  const bm = new THREE.MeshBasicMaterial({ color: 0x1d2125, side: THREE.DoubleSide });
+  const bm = new THREE.MeshBasicMaterial({ color: 0x1d2125, side: THREE.DoubleSide }), wm = new THREE.MeshStandardMaterial({ color: 0xf4f4ef, roughness: .7, side: THREE.DoubleSide });
   const flocks = [[30, -120, 55, 30], [-80, 30, 70, 38]];
   for (let i = 0; i < 10; i++) {
-    const [cx, cz, r, h] = flocks[i % 2], g = new THREE.Group(), wr = new THREE.Mesh(wg, bm), wl = new THREE.Mesh(wg, bm);
-    wl.scale.x = -1; g.add(wr, wl); g.add(new THREE.Mesh(new THREE.BoxGeometry(.14, .12, .6), bm)); g.scale.setScalar(1.3); scene.add(g);
+    const m = i % 2 ? wm : bm, [cx, cz, r, h] = flocks[i % 2], g = new THREE.Group(), wr = new THREE.Mesh(wg, m), wl = new THREE.Mesh(wg, m);
+    wl.scale.x = -1; g.add(wr, wl); g.add(new THREE.Mesh(new THREE.BoxGeometry(.14, .12, .6), m)); if (i % 2) { const nk = new THREE.Mesh(new THREE.CylinderGeometry(.025, .03, .35, 5), m); nk.position.set(0, .08, .42); nk.rotation.x = 1.1; g.add(nk); } g.scale.setScalar(i % 2 ? 1.6 : 1.3); scene.add(g);
     birds.push({ g, wr, wl, cx, cz, r: r + (i * 7 % 20), h: h + (i * 5 % 9), sp: .12 + (i % 3) * .02, ph: i * .55 });
   }
 }
@@ -325,7 +325,7 @@ function findShore(a0, spread, inlandH) {
   let best = null;
   for (let a = a0 - spread; a <= a0 + spread; a += .02) {
     const dx = Math.cos(a), dz = Math.sin(a); let edge = null;
-    for (let r = 150; r < 420; r += .5) {
+    for (let r = 120; r < 420; r += .5) {
       const h = H(dx * r, dz * r);
       if (!edge && h > -.05) edge = r;
       if (edge && h > inlandH) {
@@ -340,7 +340,7 @@ function findShore(a0, spread, inlandH) {
   return best;
 }
 const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
-world.deer = findShore(world.camp.a + Math.PI, .8, .9);
+world.deer = findShore(Math.atan2(.35, .94), .5, .9);
 
 // ---- family camp ----
 const camp = new THREE.Group(); scene.add(camp);
@@ -399,13 +399,15 @@ for (let i = 0; i < 40; i++) { const a = i * 2.4, d = 3 + (i % 7) * 1.3; ffBase[
 const deers = [];
 {
   const D = world.deer, [ex, ez] = D.edge, [dx, dz] = D.dir, px = -dz, pz = dx;
-  const fur = stdM(0x8b5a33, .9), dark = stdM(0x4e3220, .9), lightF = stdM(0xd9c3a3, .9), antM = stdM(0x7a6650, .8);
-  for (let i = 0; i < 3; i++) {
-    const lat = (i - 1) * 3.2;
+  const fur = stdM(0xa8683a, .85), dark = stdM(0x5a3a24, .9), lightF = stdM(0xf0e4d0, .9), antM = stdM(0x8a7458, .8);
+  for (let i = 0; i < 4; i++) {
+    const lat = (i - 1.5) * 3.4;
     const water = [ex - dx * 1.2 + px * lat, ez - dz * 1.2 + pz * lat], forest = [ex + dx * 20 + px * (lat * 1.6), ez + dz * 20 + pz * (lat * 1.6)];
     const g = new THREE.Group(); scene.add(g); const body = new THREE.Group(); g.add(body);
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.25, .7, 4, 10), fur); torso.rotation.x = Math.PI / 2; torso.position.y = .95; body.add(torso);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(.06, .16, 6), lightF); tail.position.set(0, 1.05, -.6); tail.rotation.x = -2.4; body.add(tail);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(.07, .18, 6), lightF); tail.position.set(0, 1.05, -.6); tail.rotation.x = -2.4; body.add(tail);
+    const rump = new THREE.Mesh(new THREE.SphereGeometry(.2, 10, 8), lightF); rump.scale.set(1, .9, .35); rump.position.set(0, .95, -.56); body.add(rump);
+    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(.2, .5, 4, 8), lightF); belly.rotation.x = Math.PI / 2; belly.position.set(0, .86, 0); belly.scale.set(.9, 1, .9); body.add(belly);
     const neck = new THREE.Group(); neck.position.set(0, 1.05, .42); body.add(neck);
     mkLimb(neck, [0, 0, 0], [0, .55, .2], .09, fur);
     const head = new THREE.Group(); head.position.set(0, .6, .24); neck.add(head);
@@ -418,9 +420,9 @@ const deers = [];
     const legs = [];
     for (const [lx, lz] of [[-.13, .38], [.13, .38], [-.13, -.4], [.13, -.4]]) { const lg = new THREE.Group(); lg.position.set(lx, .9, lz); body.add(lg); mkLimb(lg, [0, 0, 0], [0, -.88, 0], .045, dark); legs.push(lg); }
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    g.scale.setScalar(.95 + i * .08);
-    const start = i === 1 ? water : forest;
-    deers.push({ g, body, neck, head, legs, x: start[0], z: start[1], hd: Math.atan2(-dx, -dz), water, forest, state: i === 1 ? 'drink' : 'graze', timer: 4 + i * 5, ph: i, spd: 0, alert: 0 });
+    g.scale.setScalar(i === 3 ? .8 : 1.2 + (i % 2) * .1);
+    const start = i === 1 || i === 3 ? water : forest;
+    deers.push({ g, body, neck, head, legs, x: start[0], z: start[1], hd: Math.atan2(-dx, -dz), water, forest, state: i === 1 || i === 3 ? 'drink' : 'graze', timer: 4 + i * 5, ph: i, spd: 0, alert: 0 });
   }
 }
 
@@ -453,8 +455,112 @@ const shower = { amt: 0, target: 0, end: 0, next: performance.now() / 1000 + 120
 // ---- time flows: sunrise -> day -> golden -> dusk -> night -> sunrise (seconds per phase) ----
 const CYCLE = { sunrise: ['day', 150], day: ['golden', 300], golden: ['dusk', 180], dusk: ['night', 120], night: ['sunrise', 300] };
 
-const _lp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cr = new THREE.Vector3(); let lurchL = 0, _pv = 0;
+// ---- kingfishers: perched on sticks at the water's edge, now and then they dive ----
+const kingfishers = [];
+{
+  const blue = new THREE.MeshStandardMaterial({ color: 0x1e88d0, roughness: .35, emissive: 0x06223a }), orange = stdM(0xe0702a, .6), black = stdM(0x111111, .5), stick = stdM(0x5a4532, .9);
+  const spots = [[world.deer, 14], [world.deer, -16], [world.camp, 18]];
+  for (const [sp, lat] of spots) {
+    const [ex, ez] = sp.edge, [dx, dz] = sp.dir, px = -dz, pz = dx; let x = ex - dx * 2 + px * lat, z = ez - dz * 2 + pz * lat;
+    for (let k = 0; k < 20 && H(x, z) > -.2; k++) { x -= dx * .5; z -= dz * .5; }
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(.03, .04, 1.4, 5), stick); post.position.set(x, .3, z); post.rotation.z = .12; scene.add(post);
+    const g = new THREE.Group(); scene.add(g);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), blue); b.scale.set(1, 1, 1.5); g.add(b);
+    const be = new THREE.Mesh(new THREE.SphereGeometry(.09, 10, 8), orange); be.scale.set(.9, .8, 1.3); be.position.set(0, -.04, .02); g.add(be);
+    const hd = new THREE.Mesh(new THREE.SphereGeometry(.075, 10, 8), blue); hd.position.set(0, .1, .12); g.add(hd);
+    const bk = new THREE.Mesh(new THREE.ConeGeometry(.022, .16, 5), black); bk.rotation.x = Math.PI / 2; bk.position.set(0, .09, .25); g.add(bk);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(.06, .02, .14), blue); tl.position.set(0, -.04, -.2); tl.rotation.x = .5; g.add(tl);
+    g.scale.setScalar(1.7);
+    const perch = new THREE.Vector3(x + .08, 1.06, z), face = Math.atan2(-dx, -dz);
+    g.position.copy(perch); g.rotation.y = face;
+    kingfishers.push({ g, perch, face, dive: -1, next: 8 + Math.random() * 20, tgt: new THREE.Vector3(x - dx * 3, -.1, z - dz * 3) });
+  }
+}
+function kingStep(dt, t) {
+  for (const k of kingfishers) {
+    k.g.visible = !!S.deer;
+    if (k.dive < 0) { k.next -= dt; k.g.position.y = k.perch.y + Math.sin(t * 3 + k.face) * .01; k.g.rotation.y = k.face + Math.sin(t * .5 + k.face) * .4; if (k.next < 0) k.dive = 0; continue; }
+    k.dive += dt / 1.6; const u = Math.min(k.dive, 1), down = u < .45 ? u / .45 : 1 - (u - .45) / .55;
+    k.g.position.lerpVectors(k.perch, k.tgt, Math.sin(down * Math.PI / 2)); k.g.position.y = k.perch.y + (k.tgt.y - k.perch.y) * down * down;
+    if (u > .44 && u < .47 && !k.splashed) { k.splashed = true; taps.push({ x: k.tgt.x, z: k.tgt.z, s: .25, r: 1.4 }); }
+    if (u >= 1) { k.dive = -1; k.splashed = false; k.next = 15 + Math.random() * 25; k.g.position.copy(k.perch); }
+  }
+}
+
+// ---- binoculars: zoomed look-around from the deck, focus on an animal to add it to your journal ----
+const SPECIES = [
+  ['chital stag', 'deer', 'spotted coat, antlers like branches'], ['chital doe', 'deer', 'soft eyes, white spots on russet'], ['chital fawn', 'deer', 'stays close to its mother'],
+  ['black kite', 'bird', 'circles slow and high on warm air'], ['little egret', 'bird', 'white, quiet, a long thin neck'], ['common kingfisher', 'bird', 'a flash of electric blue, then a splash'],
+  ['golden mahseer', 'fish', 'the tiger of the river, leaping gold'], ['rohu', 'fish', 'silver and red-finned, a quick leap'], ['catla', 'fish', 'broad head, a heavy splash'], ['glowing mahseer', 'fish', 'only at night, trailing light'],
+];
+let journal = {}; try { journal = JSON.parse(localStorage.getItem('cove.journal') || '{}'); } catch (e) {}
+const saveJ = () => { try { localStorage.setItem('cove.journal', JSON.stringify(journal)); } catch (e) {} };
+const bino = { on: false, yaw: 0, pitch: 0, zoom: 4, focus: 0, cur: null, cool: new Map() };
+const spotTargets = () => {
+  const T = [];
+  if (S.deer) deers.forEach((d, i) => T.push({ o: d.g, sp: i === 0 ? 'chital stag' : i === 3 ? 'chital fawn' : 'chital doe', id: 'deer' + i, y: 1 }));
+  birds.forEach((b, i) => { if (b.g.visible) T.push({ o: b.g, sp: i % 2 ? 'little egret' : 'black kite', id: 'bird' + i, y: 0 }); });
+  if (S.deer) kingfishers.forEach((k, i) => T.push({ o: k.g, sp: 'common kingfisher', id: 'kf' + i, y: 0 }));
+  if (fish.visible) T.push({ o: fish, sp: fish.userData.sp || 'golden mahseer', id: 'fish' + nextFish, y: 0 });
+  return T;
+};
+const _tp = new THREE.Vector3();
+function binoStep() {
+  const nowB = performance.now(), dt = Math.min(.25, (nowB - (bino.last || nowB)) / 1000); bino.last = nowB;
+  if (!bino.on) return;
+  let best = null, bd = 1e9;
+  for (const T of spotTargets()) {
+    T.o.getWorldPosition(_tp); _tp.y += T.y; const dist = _tp.distanceTo(camera.position);
+    if (dist > 70 + bino.zoom * 50) continue;
+    _tp.project(camera); if (_tp.z > 1) continue;
+    const off = Math.hypot(_tp.x * camera.aspect, _tp.y); if (off > .26) continue;
+    if (off < bd) { bd = off; best = { ...T, dist }; }
+  }
+  const lab = $('binoLab'), ring = $('binoRing');
+  if (best && (!bino.cur || bino.cur.id !== best.id)) { bino.cur = best; bino.focus = 0; }
+  if (!best) { bino.cur = null; bino.focus = Math.max(0, bino.focus - dt * 2); lab.textContent = ''; ring.style.setProperty('--p', 0); return; }
+  bino.cur.dist = best.dist; bino.focus = Math.min(1, bino.focus + dt / .9);
+  ring.style.setProperty('--p', bino.focus);
+  const known = journal[best.sp];
+  lab.textContent = bino.focus < 1 ? (known ? best.sp : 'focusing…') : best.sp + ' · ' + Math.round(best.dist) + ' m';
+  if (bino.focus >= 1 && !(bino.cool.get(best.id) > performance.now())) {
+    bino.cool.set(best.id, performance.now() + 30000);
+    const first = !journal[best.sp]; journal[best.sp] = { n: (journal[best.sp] ? journal[best.sp].n : 0) + 1, when: S.mood }; saveJ();
+    if (first) { sound.chime && sound.chime(); const n = $('toast'); n.textContent = 'new in your journal: ' + best.sp; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 3500); }
+    renderJournal();
+  }
+}
+function renderJournal() {
+  const got = SPECIES.filter(([n]) => journal[n]).length;
+  $('jCount').textContent = got + ' of ' + SPECIES.length + ' spotted';
+  $('jList').innerHTML = SPECIES.map(([n, kind, note]) => { const j = journal[n];
+    return `<li class="${j ? 'got' : ''}"><b>${j ? n : '???'}</b><span>${j ? note : kind + ', not spotted yet'}</span>${j ? `<i>×${j.n}</i>` : ''}</li>`; }).join('');
+}
+function setBino(on) {
+  bino.on = on; document.body.classList.toggle('bino', on); $('bino').hidden = !on; $('binoBtn').setAttribute('aria-pressed', on);
+  if (on) { camera.getWorldDirection(_cd); bino.yaw = Math.atan2(_cd.x, _cd.z); bino.pitch = Math.asin(Math.max(-.9, Math.min(.9, _cd.y))) * .4; $('binoZoom').value = bino.zoom; layoutBino(); }
+  else { camera.fov = S.view === 'helm' ? 62 : 55; camera.updateProjectionMatrix(); $('binoLab').textContent = ''; }
+}
+function layoutBino() {
+  const W = innerWidth, Hh = innerHeight, r = Math.min(W * .27, Hh * .44), svg = $('binoSvg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`);
+  $('bc1').setAttribute('cx', W / 2 - r * .62); $('bc2').setAttribute('cx', W / 2 + r * .62);
+  for (const c of [$('bc1'), $('bc2')]) { c.setAttribute('cy', Hh / 2); c.setAttribute('r', r); }
+  $('bmr').setAttribute('width', W); $('bmr').setAttribute('height', Hh); $('bfill').setAttribute('width', W); $('bfill').setAttribute('height', Hh);
+}
+addEventListener('resize', () => { if (bino.on) layoutBino(); });
+$('binoBtn').onclick = () => setBino(!bino.on);
+$('binoDone').onclick = () => setBino(false);
+$('binoZoom').oninput = e => { bino.zoom = +e.target.value; };
+$('jOpen').onclick = () => { renderJournal(); $('journal').hidden = false; };
+$('jClose').onclick = () => { $('journal').hidden = true; };
+addEventListener('wheel', e => { if (bino.on) { bino.zoom = Math.max(2, Math.min(14, bino.zoom * (e.deltaY > 0 ? .9 : 1.1))); $('binoZoom').value = bino.zoom; } }, { passive: true });
+addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat) setBino(!bino.on); });
+renderJournal();
+
+const _lp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cr = new THREE.Vector3(); let lurchL = 0, _pv = 0, hintDeer = false;
 function worldStep(dt, t) {
+  kingStep(dt, t); binoStep();
   { const vf = st.vx * Math.sin(st.hd) + st.vz * Math.cos(st.hd); lurchL += (Math.max(-.4, Math.min(.4, (vf - _pv) / Math.max(dt, 1e-3) * .12)) - lurchL) * Math.min(1, dt * 2); _pv = vf; }
   const now = performance.now() / 1000;
   if (S.cycle && !moodTr && curP) {
@@ -513,13 +619,14 @@ function worldStep(dt, t) {
   for (const d of deers) {
     d.g.visible = !!S.deer; if (!S.deer) continue;
     const bd = Math.hypot(st.x - d.x, st.z - d.z);
-    if (bd < 45 && d.state !== 'flee' && d.state !== 'toForest') { d.state = 'flee'; d.alert = 1.2; }
+    if (bd < 22 && d.state !== 'flee' && d.state !== 'toForest') { d.state = 'flee'; d.alert = 1.5; }
+    const watching = bd < 45 && (d.state === 'drink' || d.state === 'graze');
     let tgt = null, sp = 0, neckT = .15, pitchT = 0;
     if (d.state === 'toWater') { tgt = d.water; sp = .8; }
     else if (d.state === 'toForest') { tgt = d.forest; sp = .8; }
     else if (d.state === 'flee') { if (d.alert > 0) { d.alert -= dt; neckT = -.2; } else { tgt = d.forest; sp = 2.6; } }
     else if (d.state === 'drink') { neckT = 2.05 - (Math.sin(t * .7 + d.ph * 3) > .85 ? 1.6 : 0); pitchT = .2; d.timer -= dt; if (d.timer < 0) d.state = 'toForest'; }
-    else if (d.state === 'graze') { neckT = 1.7 + Math.sin(t * .9 + d.ph) * .2; pitchT = .1; d.timer -= dt; if (d.timer < 0 && bd > 70) d.state = 'toWater'; }
+    else if (d.state === 'graze') { neckT = 1.7 + Math.sin(t * .9 + d.ph) * .2; pitchT = .1; d.timer -= dt; if (d.timer < 0 && bd > 50) d.state = 'toWater'; }
     if (tgt) {
       const dx = tgt[0] - d.x, dz = tgt[1] - d.z, l = Math.hypot(dx, dz);
       if (l < .5) { const fled = d.state === 'flee'; if (d.state === 'toWater') { d.state = 'drink'; d.timer = 9 + Math.random() * 8; } else { d.state = 'graze'; d.timer = (fled ? 25 : 10) + Math.random() * 12; } }
@@ -527,7 +634,9 @@ function worldStep(dt, t) {
     } else d.spd *= Math.exp(-dt * 4);
     d.ph += dt * d.spd * 3.6;
     d.legs.forEach((lg, k) => { lg.rotation.x = Math.sin(d.ph + (k === 0 || k === 3 ? 0 : Math.PI)) * Math.min(.55, d.spd * .5); });
-    d.neck.rotation.x += (neckT - d.neck.rotation.x) * Math.min(1, dt * 2); d.body.rotation.x += (pitchT - d.body.rotation.x) * Math.min(1, dt * 2);
+    if (watching) { neckT = .05; d.hd += (Math.atan2(st.x - d.x, st.z - d.z) - d.hd) * 0; }
+    d.neck.rotation.x += (neckT - d.neck.rotation.x) * Math.min(1, dt * 2);
+    if (watching) d.head.rotation.y += (Math.max(-1, Math.min(1, Math.atan2(st.x - d.x, st.z - d.z) - d.hd)) - d.head.rotation.y) * Math.min(1, dt * 2); else d.head.rotation.y *= Math.exp(-dt * 2); d.body.rotation.x += (pitchT - d.body.rotation.x) * Math.min(1, dt * 2);
     d.g.position.set(d.x, Math.max(H(d.x, d.z), -.1), d.z); d.g.rotation.y = d.hd;
   }
   if (!camp.visible) fireLU.value.w = 0;
@@ -536,6 +645,7 @@ function worldStep(dt, t) {
   // lantern swings against the boat's motion
   lantern.pivot.rotation.z += ((-st.roll * 1.6 + Math.sin(t * 1.3) * .05) - lantern.pivot.rotation.z) * Math.min(1, dt * 3);
   lantern.pivot.rotation.x += ((-st.pitch * 1.6 + lurchL * .6 + Math.sin(t * 1.1 + 1) * .04) - lantern.pivot.rotation.x) * Math.min(1, dt * 3);
+  if (S.deer && !hintDeer && started) { const d = deers[1], bd = Math.hypot(st.x - d.x, st.z - d.z); if (bd < 140) { hintDeer = true; const n = $('toast'); n.textContent = 'deer at the water\'s edge ahead. drift in slowly'; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 5000); } }
   sound.world(ra, fireVol, Math.max(-1, Math.min(1, _lp.dot(_cr))));
 }
 window.__world = { camp: () => camp.position.toArray(), deer: () => deers.map(d => [d.x, d.g.position.y, d.z, d.state]), rain: v => { shower.target = v; shower.amt = v; shower.end = performance.now() / 1000 + 60; } };
@@ -920,6 +1030,10 @@ const sound = new Sound();
 const st = { x: 0, z: 60, hd: Math.PI, vx: 0, vz: 0, y: 0, pitch: 0, roll: 0, camYaw: 0, thr: 0, steer: 0, wheel: 0, headYaw: 0, headPitch: 0 };
 let started = false;
 for (let r = 0; r < 200 && H(st.x, st.z) > -3; r += 4) st.z = 60 - r;
+// start a little offshore, facing the deer meadow (sun off to the side, so they're easy to see)
+{ const [ex, ez] = world.deer.edge, [dx, dz] = world.deer.dir;
+  for (const back of [70, 85, 100, 60, 120]) { const x = ex - dx * back, z = ez - dz * back;
+    if (H(x, z) < -4 && H(x + dx * 8, z + dz * 8) < -3 && H(x - dz * 4, z + dx * 4) < -3 && H(x + dz * 4, z - dx * 4) < -3) { st.x = x; st.z = z; st.hd = Math.atan2(dx, dz); break; } } }
 let lastInput = performance.now(); const poke = () => { lastInput = performance.now(); document.body.classList.remove('idle'); };
 ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(ev => addEventListener(ev, poke, { passive: true }));
 const keys = {}; addEventListener('keydown', e => { keys[e.code] = 1; }); addEventListener('keyup', e => { keys[e.code] = 0; });
@@ -927,6 +1041,7 @@ const stick = $('stick'), knob = $('knob'); let joy = null, lookP = null, wheelP
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+  if (bino.on) { pins.set(e.pointerId, [e.clientX, e.clientY]); if (!lookP) lookP = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
   if (S.view === 'helm' && e.clientY > innerHeight * .55 && !wheelP) { wheelP = { id: e.pointerId, x: e.clientX }; return; }
   if (S.view !== 'helm' && e.pointerType === 'touch' && e.clientX < innerWidth * .5 && !joy) {
     joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; stick.style.display = 'block'; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px';
@@ -937,6 +1052,11 @@ cv.addEventListener('pointermove', e => {
     let dx = e.clientX - joy.x, dy = e.clientY - joy.y; const l = Math.hypot(dx, dy); if (l > 50) { dx *= 50 / l; dy *= 50 / l; }
     tj.x = dx / 50; tj.y = -dy / 50; knob.style.transform = `translate(${dx}px,${dy}px)`;
   } else if (wheelP && e.pointerId === wheelP.id) { st.wheel = Math.max(-1, Math.min(1, st.wheel + (e.clientX - wheelP.x) * .0045)); wheelP.x = e.clientX; }
+  else if (bino.on) {
+    if (pins.has(e.pointerId)) { const prev = [...pins.values()]; pins.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pins.size === 2) { const now = [...pins.values()], d0 = Math.hypot(prev[0][0] - prev[1][0], prev[0][1] - prev[1][1]), d1 = Math.hypot(now[0][0] - now[1][0], now[0][1] - now[1][1]); if (d0 > 0) { bino.zoom = Math.max(2, Math.min(14, bino.zoom * d1 / d0)); $('binoZoom').value = bino.zoom; } return; } }
+    if (lookP && e.pointerId === lookP.id) { bino.yaw -= (e.clientX - lookP.x) * .005 / bino.zoom * 1.6; bino.pitch = Math.max(-.6, Math.min(.6, bino.pitch - (e.clientY - lookP.y) * .005 / bino.zoom * 1.6)); lookP.x = e.clientX; lookP.y = e.clientY; }
+  }
   else if (lookP && e.pointerId === lookP.id) {
     if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
     else st.camYaw -= (e.clientX - lookP.x) * .006;
@@ -948,8 +1068,10 @@ function tapWater(cx, cy) {
   ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   if (ray.ray.intersectPlane(wplane, hitP) && H(hitP.x, hitP.z) < -.3 && hitP.distanceTo(camera.position) < 160) { taps.push({ x: hitP.x, z: hitP.z, s: .45, r: 3.2 }); sound.plop && sound.plop(); }
 }
+const pins = new Map();
 const up = e => {
-  if (tapStart && e.pointerId === tapStart.id && !(joy && e.pointerId === joy.id) && performance.now() - tapStart.t < 350 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10) tapWater(e.clientX, e.clientY);
+  pins.delete(e.pointerId);
+  if (!bino.on && tapStart && e.pointerId === tapStart.id && !(joy && e.pointerId === joy.id) && performance.now() - tapStart.t < 350 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10) tapWater(e.clientX, e.clientY);
   tapStart = null; if (joy && e.pointerId === joy.id) { joy = null; tj.x = tj.y = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (lookP && e.pointerId === lookP.id) lookP = null; if (wheelP && e.pointerId === wheelP.id) wheelP = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 document.addEventListener('visibilitychange', () => { document.hidden ? sound.suspend() : sound.resume(); });
@@ -959,7 +1081,9 @@ const clock = new THREE.Clock(); let acc = 0;
 const v3 = new THREE.Vector3(), camT = new THREE.Vector3(), look3 = new THREE.Vector3();
 // gentle autopilot: wanders between deep spots and steers around shallows
 let cruiseT = null;
-function pickTarget() { for (let i = 0; i < 200; i++) { const a = Math.random() * 6.28, d = 40 + Math.random() * 150, x = Math.cos(a) * d, z = Math.sin(a) * d; if (H(x, z) < -5) return { x, z }; } return { x: 0, z: 0 }; }
+function pickTarget() {
+  if (Math.random() < .45) { const spot = Math.random() < .5 ? world.deer : world.camp, [ex, ez] = spot.edge, [dx, dz] = spot.dir;
+    for (const back of [38, 50, 65]) { const x = ex - dx * back, z = ez - dz * back; if (H(x, z) < -3.5) return { x, z }; } } for (let i = 0; i < 200; i++) { const a = Math.random() * 6.28, d = 40 + Math.random() * 150, x = Math.cos(a) * d, z = Math.sin(a) * d; if (H(x, z) < -5) return { x, z }; } return { x: 0, z: 0 }; }
 function autopilot() {
   if (!cruiseT || Math.hypot(cruiseT.x - st.x, cruiseT.z - st.z) < 30) cruiseT = pickTarget();
   const want = Math.atan2(cruiseT.x - st.x, cruiseT.z - st.z);
@@ -989,6 +1113,8 @@ function fishStep(dt, t) {
     if (H(x, z) > -1.5) return;
     const dir = Math.random() * 6.28, len = 1.8 + Math.random() * 1.6;
     fishA.set(x, 0, z); fishB.set(x + Math.cos(dir) * len, 0, z + Math.sin(dir) * len);
+    const FS = curP && curP.night > .5 ? ['glowing mahseer', 'golden mahseer'] : ['golden mahseer', 'rohu', 'catla']; fish.userData.sp = FS[Math.random() * FS.length | 0];
+    fish.userData.k = fish.userData.sp === 'rohu' ? .9 : fish.userData.sp === 'catla' ? 1.25 : 1.1; fish.scale.setScalar(fish.userData.k * 1.3);
     fishT = 0; fish.visible = true; taps.push({ x, z, s: .3, r: 1.8 }); sound.splash && sound.splash(.6);
     return;
   }
@@ -1062,6 +1188,11 @@ function step(dt, t) {
   }
   // camera
   if (window.__camOverride) { const c = window.__camOverride; camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); }
+  else if (bino.on) {
+    camera.position.set(st.x + Math.sin(st.hd) * 2.2, st.y + 4.4, st.z + Math.cos(st.hd) * 2.2);
+    camera.rotation.set(bino.pitch + Math.sin(t * .8) * .0015 / bino.zoom * 4, bino.yaw + Math.PI + Math.sin(t * .6) * .002 / bino.zoom * 4, 0, 'YXZ');
+    const f = 50 / bino.zoom; if (Math.abs(camera.fov - f) > .01) { camera.fov += (f - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); }
+  }
   else if (hv) {
     // helm view: eyes at the bow, horizon kept steady (only a hint of the boat's rocking)
     if (!lookP) { st.headYaw *= Math.exp(-.45 * dt); st.headPitch *= Math.exp(-.45 * dt); }
@@ -1158,7 +1289,7 @@ function frame() {
 }
 
 apply();
-camera.position.set(st.x, 12, st.z + 26);
+camera.position.set(st.x - Math.sin(st.hd) * 26, 12, st.z - Math.cos(st.hd) * 26); camLook.set(st.x + Math.sin(st.hd) * 30, 2, st.z + Math.cos(st.hd) * 30);
 requestAnimationFrame(frame);
 
 // ================= start + install =================
@@ -1172,3 +1303,4 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e;
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
+window.__aim = (x, y, z, zoom) => { const ex = st.x + Math.sin(st.hd) * 2.2, ey = st.y + 4.4, ez = st.z + Math.cos(st.hd) * 2.2; bino.yaw = Math.atan2(x - ex, z - ez); bino.pitch = Math.atan2(y - ey, Math.hypot(x - ex, z - ez)); if (zoom) bino.zoom = zoom; };

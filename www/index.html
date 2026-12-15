@@ -45,7 +45,7 @@ body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointe
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
 </style>
 <div id="hud"><h1>cove</h1><p id="hint">no rush. just water.</p><div id="fps" hidden></div></div>
-<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="set" type="button">settings</button></div>
+<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="set" type="button">settings</button></div>
 <style>
 #helmui{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #helmui[hidden]{display:none}
@@ -55,6 +55,41 @@ body.zen #helmui{opacity:0;pointer-events:none}
 </style>
 <div id="helmui" hidden><button type="button" data-t="0">stop</button><button type="button" data-t="1">slow</button><button type="button" data-t="2">steady</button></div>
 <div id="toast"></div>
+<style>
+#bino{position:fixed;inset:0;z-index:4;pointer-events:none}
+#bino[hidden]{display:none}
+#binoSvg{position:absolute;inset:0;width:100%;height:100%}
+#binoRing{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;--p:0;background:conic-gradient(rgba(255,255,255,.85) calc(var(--p)*360deg),rgba(255,255,255,.18) 0);-webkit-mask:radial-gradient(circle,transparent 29px,#000 30px);mask:radial-gradient(circle,transparent 29px,#000 30px)}
+#binoLab{position:absolute;left:50%;top:calc(50% + 46px);transform:translateX(-50%);font:500 15px "Red Hat Text",sans-serif;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.7);white-space:nowrap}
+#binoBar{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;pointer-events:auto;padding:6px 8px;border-radius:999px;background:rgba(10,18,20,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#binoBar button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:none}
+#binoBar label{font-size:13px;color:var(--dim)}
+#binoZoom{width:min(34vw,200px)}
+body.bino #hud,body.bino #spd,body.bino #helmui,body.bino #btns button:not(#binoBtn){opacity:0;pointer-events:none}
+#journal{position:fixed;inset:0;z-index:8;display:flex;justify-content:flex-end;background:rgba(4,14,15,.35)}
+#journal[hidden]{display:none}
+#jSheet{width:min(400px,100%);height:100%;overflow-y:auto;background:rgba(9,30,31,.95);padding:max(16px,env(safe-area-inset-top)) 18px 28px}
+#jSheet header{display:flex;justify-content:space-between;align-items:center}
+#jSheet h2{font:500 26px/1.05 "Red Hat Display",sans-serif;margin:0}
+#jClose{background:none;border:1px solid rgba(255,255,255,.25);border-radius:999px;min-height:44px;padding:0 16px}
+#jCount{color:var(--acc);margin:6px 0 14px;font-size:14px}
+#jList{list-style:none;margin:0;padding:0}
+#jList li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.08);color:rgba(242,246,245,.4)}
+#jList li b{font-weight:500}
+#jList li span{grid-column:1;font-size:13px}
+#jList li i{grid-row:1/3;grid-column:2;align-self:center;font-style:normal;color:var(--acc)}
+#jList li.got{color:var(--ink)}
+#jList li.got span{color:var(--dim)}
+</style>
+<div id="bino" hidden>
+  <svg id="binoSvg" aria-hidden="true"><defs><filter id="bblur"><feGaussianBlur stdDeviation="10"/></filter>
+    <mask id="bmask"><rect id="bmr" x="0" y="0" width="100" height="100" fill="#fff"/><g filter="url(#bblur)"><circle id="bc1" fill="#000"/><circle id="bc2" fill="#000"/></g></mask></defs>
+    <rect id="bfill" x="0" y="0" width="100" height="100" fill="#05080a" mask="url(#bmask)"/></svg>
+  <div id="binoRing"></div><div id="binoLab"></div>
+  <div id="binoBar"><label for="binoZoom">zoom</label><input id="binoZoom" type="range" min="2" max="14" step=".1" value="4"><button id="jOpen" type="button">journal</button><button id="binoDone" type="button">done</button></div>
+</div>
+<div id="journal" hidden><div id="jSheet"><header><h2>field journal</h2><button id="jClose" type="button">close</button></header><p id="jCount"></p><ul id="jList"></ul>
+  <p class="note">hold an animal in the circle for a moment to note it down. deer drink at the meadow shore, kingfishers sit on sticks at the water's edge, egrets and kites circle the islands, and fish leap now and then, a special one only at night.</p></div></div>
 <div id="spd"><b id="kn">0</b><span>knots</span></div>
 <div id="stick"><div id="knob"></div></div>
 

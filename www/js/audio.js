@@ -167,6 +167,7 @@ export class Sound {
   }
 
   splash(k = 1) { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 700 + Math.random() * 500, 1, .35 * k + .1, .03 * k, Math.random() * 1.2 - .6); this.burst('bandpass', 2200, 1.5, .12, .01 * k, 0, .02); } }
+  chime() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(784, 790, t, .9, .025, 0, 4000); this.tone(1175, 1180, t + .12, 1.1, .02, 0, 4000); } }
   plop() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(420, 900, t, .12, .03, 0, 3000); this.burst('bandpass', 1400, 1.2, .2, .012, 0, .01); } }
 
   world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }

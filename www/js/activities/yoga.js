@@ -19,10 +19,22 @@ export function createYoga({ scene, spot, getMood, onOpen, onClose }) {
   // ---- the full-screen mat ----
   let frame = null;
   const LIGHT = { sunrise: 'dawn', day: 'dawn', golden: 'gold', dusk: 'gold', night: 'night' };
-  function open() {
+  // where the mat's page lives: next to the game, or (on the Hugging Face version, where the game code comes from a CDN)
+  // fetched from that CDN and run from here, so it still talks to Cove as the same site
+  let blobURL = null;
+  async function pageURL() {
+    const mod = new URL('../../yoga/index.html', import.meta.url);
+    if (mod.origin === location.origin) return mod.href;
+    if (!blobURL) {
+      const t = await (await fetch(mod)).text();
+      blobURL = URL.createObjectURL(new Blob([t.replace(/<head>/i, '<head><base href="' + new URL('./', mod).href + '">')], { type: 'text/html' }));
+    }
+    return blobURL;
+  }
+  async function open() {
     if (frame) return; frame = document.createElement('iframe'); frame.id = 'yoga'; frame.title = 'yoga mat'; frame.allow = 'autoplay; fullscreen';
-    frame.src = new URL('yoga/index.html', location.href).href + '#cove-' + (LIGHT[getMood()] || 'gold');
-    document.body.append(frame); onOpen(); frame.onload = () => frame?.focus();
+    const f = frame; document.body.append(f); onOpen(); f.onload = () => f.focus();
+    try { f.src = (await pageURL()) + '#cove-' + (LIGHT[getMood()] || 'gold'); } catch (e) { close(); }
   }
   function close() { if (!frame) return; const f = frame; frame = null; f.remove(); onClose(); }
   addEventListener('message', e => {

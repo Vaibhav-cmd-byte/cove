@@ -18,7 +18,7 @@ const PRESETS = {
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1 }, PRESETS[touch ? 'medium' : 'high']);
 try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
 const save = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
@@ -56,7 +56,7 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .3, 600
 const HOR = new THREE.Color(.60, .68, .72), ZEN = new THREE.Color(.20, .36, .58), SUNC = new THREE.Color(1, .9, .74);
 const SUN = new THREE.Vector3(.32, .27, -.9).normalize();
 scene.fog = new THREE.FogExp2(HOR.clone(), .0023);
-const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 }, nightU = { value: 0 }, bioU = { value: 0 };
+const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 }, nightU = { value: 0 }, bioU = { value: 0 }, rainU = { value: 0 }, mistU = { value: 0 };
 
 const GLSL_NOISE = `
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -66,9 +66,9 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i)
 // ---- sky with drifting clouds ----
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { uHor: { value: HOR }, uZen: { value: ZEN }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uTime: timeU, uClouds: cloudsU, uNight: nightU },
+  uniforms: { uHor: { value: HOR }, uZen: { value: ZEN }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uTime: timeU, uClouds: cloudsU, uNight: nightU, uRain: rainU },
   vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-  fragmentShader: `uniform vec3 uHor,uZen,uSun,uSunCol;uniform float uTime,uClouds,uNight;varying vec3 vW;${GLSL_NOISE}
+  fragmentShader: `uniform vec3 uHor,uZen,uSun,uSunCol;uniform float uTime,uClouds,uNight,uRain;varying vec3 vW;${GLSL_NOISE}
   float hs3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
   float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(p);p=p*2.07+vec2(13.1,7.7);a*=.5;}return s;}
   void main(){vec3 d=normalize(vW-cameraPosition);float y=d.y;
@@ -76,8 +76,8 @@ const skyMat = new THREE.ShaderMaterial({
   float mu=max(dot(d,uSun),0.);c+=uSunCol*(pow(mu,6.)*.22+pow(mu,48.)*.55);
   float cov=0.;
   if(uClouds>.5&&y>0.){vec2 cp=d.xz/(y+.12)*.9+vec2(uTime*.006,uTime*.002);float cl=fb(cp);
-   cov=smoothstep(.48,.8,cl)*smoothstep(0.,.14,y);float sh=smoothstep(.5,.9,fb(cp+vec2(.12,.08)));
-   vec3 cc=mix(vec3(1.02,1.0,.98),vec3(.52,.58,.65),sh*.85)+uSunCol*pow(mu,8.)*.7;
+   cov=smoothstep(.48-uRain*.4,.8-uRain*.25,cl)*smoothstep(0.,.14,y);float sh=smoothstep(.5,.9,fb(cp+vec2(.12,.08)));
+   vec3 cc=mix(vec3(1.02,1.0,.98),vec3(.52,.58,.65),sh*.85)+uSunCol*pow(mu,8.)*.7*(1.-uRain);cc=mix(cc,vec3(.42,.45,.5),uRain*.6);
    c=mix(c,cc*.85*mix(vec3(1.),uHor*1.25,.55)*mix(1.,.1,uNight),cov*.92);}
   if(uNight>.01&&y>0.){vec3 q=d*420.;vec3 cell=floor(q);float h=hs3(cell);vec3 off=vec3(hs3(cell+1.7),hs3(cell+5.3),hs3(cell+9.1))*.6+.2;
    float star=step(.985,h)*smoothstep(.22,0.,length(fract(q)-off))*smoothstep(0.,.12,y);
@@ -98,13 +98,13 @@ const hemi = new THREE.HemisphereLight(0x9fb4c4, 0x3a4128, .35); scene.add(hemi)
 
 // ---- moods: the light, haze and how calm the water is ----
 const MOODS = {
-  sunrise: { sun: [-.5, .08, -.86], sunc: [1, .62, .52], hor: [.80, .62, .66], zen: [.30, .38, .62], li: 1.7, hemi: .32, exp: 1.0, calm: .3, fog: .0032, glow: .45, night: 0, bio: 0, lan: 0, mcol: [1, .88, .8], msz: .22 },
-  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
-  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .26 },
-  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24 },
-  night:  { sun: [-.35, .42, -.84], sunc: [.32, .40, .58], hor: [.035, .045, .075], zen: [.004, .008, .026], li: .55, hemi: .06, exp: 1.35, calm: .5, fog: .002, glow: .95, night: 1, bio: 1, lan: 7, mcol: [.7, 1, .35], msz: .4 },
+  sunrise: { sun: [-.5, .08, -.86], sunc: [1, .62, .52], hor: [.80, .62, .66], zen: [.30, .38, .62], li: 1.7, hemi: .32, exp: 1.0, calm: .3, fog: .0032, glow: .45, night: 0, bio: 0, lan: 0, mcol: [1, .88, .8], msz: .22, mist: 1 },
+  golden: { sun: [.55, .13, -.82], sunc: [1, .66, .40], hor: [.80, .62, .52], zen: [.24, .32, .52], li: 2.0, hemi: .3, exp: .95, calm: .6, fog: .0026, glow: .6, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24, mist: 0.4 },
+  dusk:   { sun: [.6, .035, -.8], sunc: [1, .45, .28], hor: [.55, .38, .42], zen: [.10, .12, .26], li: 1.1, hemi: .25, exp: 1.1, calm: .45, fog: .0028, glow: 1, night: .2, bio: .2, lan: 2, mcol: [1, .8, .6], msz: .26, mist: 0.7 },
+  day:    { sun: [.32, .27, -.9], sunc: [1, .9, .74], hor: [.60, .68, .72], zen: [.20, .36, .58], li: 2.3, hemi: .35, exp: .85, calm: 1, fog: .0023, glow: .25, night: 0, bio: 0, lan: 0, mcol: [1, .85, .63], msz: .24, mist: 0 },
+  night:  { sun: [-.35, .42, -.84], sunc: [.32, .40, .58], hor: [.035, .045, .075], zen: [.004, .008, .026], li: .55, hemi: .06, exp: 1.35, calm: .5, fog: .002, glow: .95, night: 1, bio: 1, lan: 7, mcol: [.7, 1, .35], msz: .4, mist: 0.35 },
 };
-let curP = null, moodTr = null;
+let curP = null, moodTr = null, phaseT = performance.now(), moodDur = 6;
 const lerpP = (a, b, e) => { const o = {}; for (const k in b) o[k] = Array.isArray(b[k]) ? b[k].map((v, i) => a[k][i] + (v - a[k][i]) * e) : a[k] + (b[k] - a[k]) * e; return o; };
 function regenEnv() { if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, .1, 200); scene.environment = envRT.texture; }
 function applyP(P) {
@@ -120,10 +120,11 @@ function applyP(P) {
   if (bloom) bloom.strength = .3 + P.night * .15;
   sound.night = P.night;
 }
-function setMood(m, instant) {
+function setMood(m, instant, dur = 6) {
   const to = MOODS[m] || MOODS.golden;
   if (instant || !curP) { applyP(lerpP(to, to, 1)); regenEnv(); moodTr = null; }
-  else moodTr = { from: curP, to, t0: performance.now(), dur: 6, env: 0 };
+  else moodTr = { from: curP, to, t0: performance.now(), dur, env: 0 };
+  phaseT = performance.now();
   builtMood = m;
 }
 function moodStep(dt) {
@@ -274,6 +275,219 @@ const birds = [];
   }
 }
 
+// ================= living world: family camp, deer, mist, showers, time =================
+const FB_GLSL = `float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.07+vec2(13.1,7.7);a*=.5;}return s;}`;
+function mkLimb(parent, a, b, r, m) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length();
+  const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(.01, L - 2 * r), 4, 8), m);
+  o.position.copy(A).add(B).multiplyScalar(.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); o.castShadow = true; parent.add(o); return o;
+}
+const stdM = (c, r = .85) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+// find a gentle shore spot near a preferred angle: the water edge and a flat spot a few metres inland
+function findShore(a0, spread, inlandH) {
+  let best = null;
+  for (let a = a0 - spread; a <= a0 + spread; a += .02) {
+    const dx = Math.cos(a), dz = Math.sin(a); let edge = null;
+    for (let r = 150; r < 420; r += .5) {
+      const h = H(dx * r, dz * r);
+      if (!edge && h > -.05) edge = r;
+      if (edge && h > inlandH) {
+        const x = dx * r, z = dz * r; let v = 0;
+        for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) v += Math.abs(H(x + ox, z + oz) - h);
+        const score = v + Math.abs(a - a0) * 2 + (r - edge) * .05;
+        if (!best || score < best.score) best = { score, a, edge: [dx * edge, dz * edge], spot: [x, z], dir: [dx, dz] };
+        break;
+      }
+    }
+  }
+  return best;
+}
+const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
+world.deer = findShore(world.camp.a + Math.PI, .8, .9);
+
+// ---- family camp ----
+const camp = new THREE.Group(); scene.add(camp);
+const fire = { flames: [], people: [] };
+{
+  const C = world.camp, [fx, fz] = C.spot, [ox, oz] = C.dir, fy = H(fx, fz);
+  camp.position.set(fx, fy, fz); camp.rotation.y = Math.atan2(-ox, -oz);   // local +Z faces the lake
+  const stone = stdM(0x6f6a63, .95);
+  for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28, m = new THREE.Mesh(new THREE.DodecahedronGeometry(.16, 0), stone); m.position.set(Math.cos(a) * .55, .06, Math.sin(a) * .55); m.rotation.set(i, i * 2, 0); m.castShadow = true; camp.add(m); }
+  const bark = stdM(0x4a3222, .9), ash = stdM(0x2a2522, 1);
+  for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.06, .07, .8, 6), bark); l.rotation.z = Math.PI / 2 - .5; l.rotation.y = i * Math.PI / 2; l.position.y = .18; camp.add(l); }
+  const bed = new THREE.Mesh(new THREE.CircleGeometry(.45, 16), ash); bed.rotation.x = -Math.PI / 2; bed.position.y = .02; camp.add(bed);
+  const fm = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
+  [[.32, .9, 0xff5a10, .8], [.24, .75, 0xff9a2a, .85], [.14, .55, 0xffe07a, .9]].forEach(([r, h, c, o], i) => {
+    for (let k = 0; k < 3; k++) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(r * (1 - k * .2), h, 7, 1, true), fm(c, o));
+      f.position.set(Math.cos(k * 2.1) * .08, h / 2 + .1, Math.sin(k * 2.1) * .08); f.userData = { h, ph: i * 3 + k * 1.7 }; camp.add(f); fire.flames.push(f);
+    }
+  });
+  fire.light = new THREE.PointLight(0xff8a3a, 0, 24, 2); fire.light.position.set(0, .9, 0); camp.add(fire.light);
+  const EN = 50; fire.ePos = new Float32Array(EN * 3); fire.eVel = new Float32Array(EN * 3); fire.eLife = new Float32Array(EN);
+  const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(fire.ePos, 3)); fire.eGeo = eg;
+  fire.embers = new THREE.Points(eg, new THREE.PointsMaterial({ map: dotTex, color: 0xffa040, size: .14, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); fire.embers.frustumCulled = false; camp.add(fire.embers);
+  const SN2 = 24; fire.sPos = new Float32Array(SN2 * 3); fire.sLife = new Float32Array(SN2).map(() => Math.random() * 6);
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(fire.sPos, 3)); fire.sGeo = sg;
+  fire.smoke = new THREE.Points(sg, new THREE.PointsMaterial({ map: dotTex, color: 0x9a9690, size: 2.2, transparent: true, opacity: .22, depthWrite: false })); fire.smoke.frustumCulled = false; camp.add(fire.smoke);
+  // logs to sit on and the family (two adults, two kids), all facing the fire
+  const seats = [[-1.7, .3, 1, 0x5d7f68], [-.6, -1.6, 1, 0xb8533c], [1.1, -1.3, .72, 0x4f6d8f], [1.75, .4, .7, 0xd9a441]];
+  const skin = [stdM(0xc68b66), stdM(0x9c6a4a), stdM(0xb47a58), stdM(0xd39b76)], pants = stdM(0x2f3d52), hair = stdM(0x221a15);
+  seats.forEach(([x, z, sc, shirtC], i) => {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(.16, .17, 1.1, 8), bark); log.rotation.order = 'YXZ'; log.rotation.set(0, Math.atan2(x, z) + Math.PI / 2, Math.PI / 2); log.position.set(x * 1.12, .16, z * 1.12); log.castShadow = true; camp.add(log);
+    const p = new THREE.Group(); p.position.set(x, .3, z); p.rotation.y = Math.atan2(-x, -z); p.scale.setScalar(sc); camp.add(p);
+    const shirt = stdM(shirtC), body = new THREE.Group(); body.rotation.x = .1; p.add(body);
+    mkLimb(body, [0, .1, 0], [0, .5, 0], .17, shirt);
+    for (const sd of [-1, 1]) {
+      mkLimb(p, [sd * .1, .05, .02], [sd * .11, .06, .38], .08, pants); mkLimb(p, [sd * .11, .05, .4], [sd * .12, -.28, .45], .065, pants);
+      mkLimb(body, [sd * .19, .52, 0], [sd * .13, .36, .22], .055, shirt); mkLimb(body, [sd * .13, .36, .22], [sd * .08, .42, .48], .048, skin[i]);
+    }
+    const head = new THREE.Group(); head.position.set(0, .78, 0); body.add(head);
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(.13, 14, 10), skin[i]); hm.castShadow = true; head.add(hm);
+    const hr = new THREE.Mesh(new THREE.SphereGeometry(.135, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), hair); hr.position.y = .015; hr.rotation.x = -.25; head.add(hr);
+    fire.people.push({ body, head, ph: i * 1.9 });
+  });
+  // tent behind the family
+  const tri = new THREE.Shape(); tri.moveTo(-1.25, 0); tri.lineTo(1.25, 0); tri.lineTo(0, 1.7); tri.lineTo(-1.25, 0);
+  const tg2 = new THREE.ExtrudeGeometry(tri, { depth: 2.6, bevelEnabled: false }); tg2.translate(0, 0, -1.3);
+  const tent = new THREE.Mesh(tg2, new THREE.MeshStandardMaterial({ color: 0xc8662e, roughness: .9, side: THREE.DoubleSide })); tent.position.set(0, 0, -4.2); tent.castShadow = tent.receiveShadow = true; camp.add(tent);
+  const dsh = new THREE.Shape(); dsh.moveTo(-.5, 0); dsh.lineTo(.5, 0); dsh.lineTo(0, 1.1); dsh.lineTo(-.5, 0);
+  const door = new THREE.Mesh(new THREE.ShapeGeometry(dsh), stdM(0x2a1d16)); door.position.set(0, .01, -2.89); camp.add(door);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(.07, .08, .18, 8), new THREE.MeshStandardMaterial({ color: 0xffd8a0, emissive: 0xffa24a, emissiveIntensity: 1.5 })); lamp.position.set(1.4, .1, -2.7); camp.add(lamp); fire.lamp = lamp;
+  camp.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.receiveShadow = true; });
+}
+
+// ---- deer on the opposite shore ----
+const deers = [];
+{
+  const D = world.deer, [ex, ez] = D.edge, [dx, dz] = D.dir, px = -dz, pz = dx;
+  const fur = stdM(0x8b5a33, .9), dark = stdM(0x4e3220, .9), lightF = stdM(0xd9c3a3, .9), antM = stdM(0x7a6650, .8);
+  for (let i = 0; i < 3; i++) {
+    const lat = (i - 1) * 3.2;
+    const water = [ex - dx * 1.2 + px * lat, ez - dz * 1.2 + pz * lat], forest = [ex + dx * 20 + px * (lat * 1.6), ez + dz * 20 + pz * (lat * 1.6)];
+    const g = new THREE.Group(); scene.add(g); const body = new THREE.Group(); g.add(body);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.25, .7, 4, 10), fur); torso.rotation.x = Math.PI / 2; torso.position.y = .95; body.add(torso);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(.06, .16, 6), lightF); tail.position.set(0, 1.05, -.6); tail.rotation.x = -2.4; body.add(tail);
+    const neck = new THREE.Group(); neck.position.set(0, 1.05, .42); body.add(neck);
+    mkLimb(neck, [0, 0, 0], [0, .55, .2], .09, fur);
+    const head = new THREE.Group(); head.position.set(0, .6, .24); neck.add(head);
+    const hd = new THREE.Mesh(new THREE.BoxGeometry(.16, .17, .3), fur); hd.position.z = .06; head.add(hd);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(.1, .1, .12), dark); snout.position.set(0, -.03, .24); head.add(snout);
+    for (const sd of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(.05, .16, 5), fur); ear.position.set(sd * .1, .12, -.04); ear.rotation.z = -sd * .7; head.add(ear);
+      if (i === 0) { mkLimb(head, [sd * .05, .08, -.02], [sd * .16, .42, -.1], .015, antM); mkLimb(head, [sd * .12, .3, -.08], [sd * .2, .4, .08], .012, antM); }
+    }
+    const legs = [];
+    for (const [lx, lz] of [[-.13, .38], [.13, .38], [-.13, -.4], [.13, -.4]]) { const lg = new THREE.Group(); lg.position.set(lx, .9, lz); body.add(lg); mkLimb(lg, [0, 0, 0], [0, -.88, 0], .045, dark); legs.push(lg); }
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.scale.setScalar(.95 + i * .08);
+    const start = i === 1 ? water : forest;
+    deers.push({ g, body, neck, head, legs, x: start[0], z: start[1], hd: Math.atan2(-dx, -dz), water, forest, state: i === 1 ? 'drink' : 'graze', timer: 4 + i * 5, ph: i, spd: 0, alert: 0 });
+  }
+}
+
+// ---- morning mist: soft noisy sheets at a few heights, following the camera ----
+const mistLayers = [];
+{
+  const geo = new THREE.PlaneGeometry(1000, 1000).rotateX(-Math.PI / 2);
+  [.4, 1, 1.8, 2.8, 4, 5.6, 7.5].forEach((h, i) => {
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false,
+      uniforms: { uTime: timeU, uMist: mistU, uFog: { value: HOR }, uSunCol: { value: SUNC }, uLayer: { value: i } },
+      vertexShader: `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+      fragmentShader: `uniform float uTime,uMist,uLayer;uniform vec3 uFog,uSunCol;varying vec3 vW;${GLSL_NOISE}${FB_GLSL}
+      void main(){float d=length(vW.xz-cameraPosition.xz);vec2 p=vW.xz*.011+vec2(uTime*.010,uTime*.006)+uLayer*3.7;float n=fb(p);
+      float a=uMist*smoothstep(.36,.72,n)*smoothstep(5.,40.,d)*(1.-smoothstep(380.,500.,d))*(.15-uLayer*.015);
+      gl_FragColor=vec4(uFog*1.08+uSunCol*.06,a);}`
+    }));
+    m.position.y = h; m.frustumCulled = false; m.renderOrder = 2; scene.add(m); mistLayers.push(m);
+  });
+}
+
+// ---- passing showers ----
+const RN = 1400, rPos = new Float32Array(RN * 6);
+const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xc8d3da, transparent: true, opacity: 0, depthWrite: false }));
+rainLines.frustumCulled = false; rainLines.visible = false; scene.add(rainLines);
+for (let i = 0; i < RN; i++) { rPos[i * 6] = (Math.random() - .5) * 80; rPos[i * 6 + 1] = Math.random() * 30; rPos[i * 6 + 2] = (Math.random() - .5) * 80; }
+const shower = { amt: 0, target: 0, end: 0, next: performance.now() / 1000 + 120 + Math.random() * 120 };
+
+// ---- time flows: sunrise -> day -> golden -> dusk -> night -> sunrise (seconds per phase) ----
+const CYCLE = { sunrise: ['day', 150], day: ['golden', 300], golden: ['dusk', 180], dusk: ['night', 120], night: ['sunrise', 300] };
+
+function worldStep(dt, t) {
+  const now = performance.now() / 1000;
+  if (S.cycle && !moodTr && curP) {
+    const c = CYCLE[S.mood];
+    if (c && (performance.now() - phaseT) / 1000 > c[1]) { S.mood = c[0]; moodDur = 25; apply(); if (!$('panel').hidden) renderUI(); }
+  }
+  if (!S.rain) shower.target = 0;
+  else if (!shower.target && now > shower.next) { shower.target = 1; shower.end = now + 40 + Math.random() * 45; }
+  else if (shower.target && now > shower.end) { shower.target = 0; shower.next = now + 240 + Math.random() * 300; }
+  shower.amt += Math.max(-dt / 8, Math.min(dt / 8, shower.target - shower.amt));
+  const ra = shower.amt; rainU.value = ra;
+  const mt = S.mist && curP ? curP.mist : 0; mistU.value += (mt - mistU.value) * Math.min(1, dt * .3);
+  for (const m of mistLayers) { m.visible = mistU.value > .01; m.position.x = camera.position.x; m.position.z = camera.position.z; }
+  if (curP) {
+    sunL.intensity = curP.li * (1 - .55 * ra); hemi.intensity = curP.hemi * (1 - .2 * ra);
+    const dens = curP.fog + mistU.value * .0022 + ra * .0024; scene.fog.density = dens; wMat.uniforms.uFogD.value = dens;
+    motes.material.opacity = curP.glow * (1 - ra);
+  }
+  rainLines.visible = ra > .01;
+  if (rainLines.visible) {
+    rainLines.material.opacity = .5 * ra; const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    for (let i = 0; i < RN; i++) {
+      const j = i * 6; rPos[j + 1] -= 24 * dt;
+      if (rPos[j + 1] < -.2 || Math.abs(rPos[j] - cx) > 40 || Math.abs(rPos[j + 2] - cz) > 40) { rPos[j] = cx + (Math.random() - .5) * 80; rPos[j + 2] = cz + (Math.random() - .5) * 80; rPos[j + 1] = cy + 4 + Math.random() * 24; }
+      rPos[j + 3] = rPos[j] + .1; rPos[j + 4] = rPos[j + 1] + 1.0; rPos[j + 5] = rPos[j + 2];
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  camp.visible = !!S.camp;
+  let fireVol = 0;
+  if (camp.visible) {
+    const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
+    fire.light.intensity = (6 + 2.5 * Math.sin(t * 9.3) + 1.5 * Math.sin(t * 23.1)) * glowK * (1 - .4 * ra);
+    for (const f of fire.flames) { const u = f.userData; f.scale.set(1 + .15 * Math.sin(t * 11 + u.ph), 1 + .35 * Math.sin(t * 13.7 + u.ph) + .15 * Math.sin(t * 29 + u.ph), 1); f.position.y = u.h * f.scale.y / 2 + .1; f.rotation.y = t * .8 + u.ph; }
+    fire.lamp.material.emissiveIntensity = .4 + nightK * 2.5;
+    for (let i = 0; i < 50; i++) {
+      const j = i * 3; fire.eLife[i] -= dt;
+      if (fire.eLife[i] <= 0) { fire.ePos[j] = (Math.random() - .5) * .3; fire.ePos[j + 1] = .3; fire.ePos[j + 2] = (Math.random() - .5) * .3; fire.eVel[j] = (Math.random() - .5) * .3; fire.eVel[j + 1] = .8 + Math.random() * 1.2; fire.eVel[j + 2] = (Math.random() - .5) * .3; fire.eLife[i] = .8 + Math.random() * 1.6; }
+      fire.ePos[j] += (fire.eVel[j] + Math.sin(t * 3 + i) * .2) * dt; fire.ePos[j + 1] += fire.eVel[j + 1] * dt; fire.ePos[j + 2] += fire.eVel[j + 2] * dt;
+    }
+    fire.eGeo.attributes.position.needsUpdate = true;
+    for (let i = 0; i < 24; i++) {
+      const j = i * 3; fire.sLife[i] += dt; if (fire.sLife[i] > 6) fire.sLife[i] = 0; const u = fire.sLife[i];
+      fire.sPos[j] = Math.sin(i * 7.1 + u * .6) * .3 + u * .25; fire.sPos[j + 1] = 1.2 + u * .9; fire.sPos[j + 2] = Math.cos(i * 3.3 + u * .5) * .3;
+    }
+    fire.sGeo.attributes.position.needsUpdate = true;
+    for (const p of fire.people) { p.body.scale.y = 1 + Math.sin(t * 1.4 + p.ph) * .012; p.head.rotation.y = Math.sin(t * .25 + p.ph) * .45; p.head.rotation.x = Math.sin(t * .4 + p.ph * 2) * .08; p.body.rotation.x = .1 + Math.sin(t * .3 + p.ph) * .04; }
+    fireVol = Math.max(0, 1 - camp.position.distanceTo(camera.position) / 140) ** 2;
+  }
+  for (const d of deers) {
+    d.g.visible = !!S.deer; if (!S.deer) continue;
+    const bd = Math.hypot(st.x - d.x, st.z - d.z);
+    if (bd < 45 && d.state !== 'flee' && d.state !== 'toForest') { d.state = 'flee'; d.alert = 1.2; }
+    let tgt = null, sp = 0, neckT = .15, pitchT = 0;
+    if (d.state === 'toWater') { tgt = d.water; sp = .8; }
+    else if (d.state === 'toForest') { tgt = d.forest; sp = .8; }
+    else if (d.state === 'flee') { if (d.alert > 0) { d.alert -= dt; neckT = -.2; } else { tgt = d.forest; sp = 2.6; } }
+    else if (d.state === 'drink') { neckT = 2.05 - (Math.sin(t * .7 + d.ph * 3) > .85 ? 1.6 : 0); pitchT = .2; d.timer -= dt; if (d.timer < 0) d.state = 'toForest'; }
+    else if (d.state === 'graze') { neckT = 1.7 + Math.sin(t * .9 + d.ph) * .2; pitchT = .1; d.timer -= dt; if (d.timer < 0 && bd > 70) d.state = 'toWater'; }
+    if (tgt) {
+      const dx = tgt[0] - d.x, dz = tgt[1] - d.z, l = Math.hypot(dx, dz);
+      if (l < .5) { const fled = d.state === 'flee'; if (d.state === 'toWater') { d.state = 'drink'; d.timer = 9 + Math.random() * 8; } else { d.state = 'graze'; d.timer = (fled ? 25 : 10) + Math.random() * 12; } }
+      else { let da = Math.atan2(dx, dz) - d.hd; da = Math.atan2(Math.sin(da), Math.cos(da)); d.hd += da * Math.min(1, dt * 2.5); d.spd += (sp - d.spd) * Math.min(1, dt * 2); d.x += Math.sin(d.hd) * d.spd * dt; d.z += Math.cos(d.hd) * d.spd * dt; }
+    } else d.spd *= Math.exp(-dt * 4);
+    d.ph += dt * d.spd * 3.6;
+    d.legs.forEach((lg, k) => { lg.rotation.x = Math.sin(d.ph + (k === 0 || k === 3 ? 0 : Math.PI)) * Math.min(.55, d.spd * .5); });
+    d.neck.rotation.x += (neckT - d.neck.rotation.x) * Math.min(1, dt * 2); d.body.rotation.x += (pitchT - d.body.rotation.x) * Math.min(1, dt * 2);
+    d.g.position.set(d.x, Math.max(H(d.x, d.z), -.1), d.z); d.g.rotation.y = d.hd;
+  }
+  sound.world(ra, fireVol);
+}
+window.__world = { camp: () => camp.position.toArray(), deer: () => deers.map(d => [d.x, d.g.position.y, d.z, d.state]), rain: v => { shower.target = v; shower.amt = v; shower.end = performance.now() / 1000 + 60; } };
+
 // ================= depth map (also the collision map) =================
 const DS = 1200, DN = 512;
 const depthTex = (() => {
@@ -329,7 +543,7 @@ const wMat = new THREE.ShaderMaterial({
   uniforms: {
     uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRes: { value: resU },
     uMVP: { value: mirrorVP }, uWaves: { value: WAVES }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uFog: { value: HOR }, uZen: { value: ZEN },
-    uFogD: { value: .0023 }, uBoat: { value: boatU }, uBio: bioU, uReflOn: { value: 1 }, uDetail: { value: 7 }
+    uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uReflOn: { value: 1 }, uDetail: { value: 7 }
   },
   vertexShader: `uniform float uTime;uniform sampler2D uDepth,uSim;uniform vec4 uWaves[4];
   varying vec3 vW;varying float vD,vH,vFade;
@@ -338,7 +552,7 @@ const wMat = new THREE.ShaderMaterial({
   vec3 o=vec3(0.);for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,w.xz)-c*uTime);o.y+=v.z*fade*sin(f);o.xz+=.6*v.z*fade*v.xy*cos(f);}
   vec2 su=w.xz/${SS.toFixed(1)}+.5;if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.)o.y+=texture2D(uSim,su).r;
   w+=o;vW=w;vD=d;vH=o.y;vFade=fade;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader: `uniform float uTime,uFogD,uReflOn,uDetail,uBio;uniform sampler2D uSim,uRefl,uRefr;uniform vec2 uRes;uniform mat4 uMVP;uniform vec4 uWaves[4];
+  fragmentShader: `uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform vec2 uRes;uniform mat4 uMVP;uniform vec4 uWaves[4];
   uniform vec3 uSun,uSunCol,uFog,uZen;uniform vec4 uBoat;
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
   void main(){
@@ -354,6 +568,10 @@ const wMat = new THREE.ShaderMaterial({
   if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.){float t=${(1 / SN).toFixed(6)},s=${(SS / SN).toFixed(4)}*2.;
    vec2 sg=vec2(texture2D(uSim,su+vec2(t,0.)).r-texture2D(uSim,su-vec2(t,0.)).r,texture2D(uSim,su+vec2(0.,t)).r-texture2D(uSim,su-vec2(0.,t)).r)/s;g+=sg*1.4;simE=length(sg);
    foamW=texture2D(uSim,su).b;}
+  if(uRain>.01&&dist<90.){vec2 rp=vW.xz*.9;vec2 gr=vec2(0.);
+   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 c=floor(rp)+vec2(float(i),float(j));float h=hs(c);vec2 ctr=c+vec2(fract(h*13.7),fract(h*71.3));
+    float tt=fract(uTime*.85+h*17.);float r=tt*.8;vec2 dv=rp-ctr;float dl=length(dv);gr+=dv/(dl+.001)*exp(-pow((dl-r)*12.,2.))*(1.-tt)*cos((dl-r)*30.);}
+   g+=gr*uRain*.5*(1.-dist/90.);}
   vec3 N=normalize(vec3(-g.x,1.,-g.y));
   float cosT=max(dot(N,V),0.);float fres=.02+.98*pow(1.-cosT,5.);
   vec3 R=reflect(-V,N);
@@ -540,7 +758,7 @@ function apply() {
   for (const m of forest) m.count = Math.round(m.userData.full * S.trees);
   for (const b of birds) b.g.visible = S.preset !== 'low';
   motes.visible = S.preset !== 'low';
-  if (builtMood !== S.mood) setMood(S.mood, builtMood === null);
+  if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
   $('night').setAttribute('aria-pressed', S.mood === 'night');
   const hv = S.view === 'helm';
   helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
@@ -570,6 +788,12 @@ const UI = [
   ['clouds', 'Clouds', 'seg', [[0, 'Off'], [1, 'On']]],
   ['aa', 'Anti-aliasing', 'seg', [[0, 'Off'], [1, 'On']]],
   ['fps', 'Show FPS', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['h', 'World'],
+  ['cycle', 'Time flows', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['mist', 'Morning mist', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['rain', 'Passing showers', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['camp', 'Family camp', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['deer', 'Deer', 'seg', [[0, 'Off'], [1, 'On']]],
   ['h', 'Sound'],
   ['master', 'Master volume', 'range', 0, 1, .05, pct],
   ['engine', 'Engine', 'range', 0, 1, .05, pct],
@@ -588,7 +812,7 @@ function markCustom() { const p = PRESETS[S.preset]; if (p && Object.keys(p).som
 $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
-  if (k === 'preset') Object.assign(S, PRESETS[v], { preset: v }); else { S[k] = v; if (k !== 'mood') markCustom(); }
+  if (k === 'preset') Object.assign(S, PRESETS[v], { preset: v }); else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer'].includes(k)) markCustom(); }
   apply(); renderUI();
 });
 $('rows').addEventListener('input', e => {
@@ -755,7 +979,8 @@ function step(dt, t) {
     const fl = glide ? .08 : Math.sin(t * 9 + b.ph * 4) * .7; b.wr.rotation.z = fl; b.wl.rotation.z = -fl;
   }
   // camera
-  if (hv) {
+  if (window.__camOverride) { const c = window.__camOverride; camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); }
+  else if (hv) {
     // helm view: eyes at the bow, horizon kept steady (only a hint of the boat's rocking)
     if (!lookP) { st.headYaw *= Math.exp(-.45 * dt); st.headPitch *= Math.exp(-.45 * dt); }
     hEu.set(st.pitch * .35, st.hd, st.roll * .3, 'YXZ'); hQ.setFromEuler(hEu);
@@ -791,6 +1016,7 @@ let fpsN = 0, fpsT = 0;
 function frame() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime; timeU.value = t;
   const sp = step(dt, t);
+  worldStep(dt, t);
   acc += dt; let n = 0;
   while (acc > 1 / 60 && n < 3) {
     acc -= 1 / 60; n++;

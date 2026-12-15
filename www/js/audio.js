@@ -1,7 +1,7 @@
 // Procedural sound: no audio files, everything is synthesized with Web Audio.
 // Groups: engine (motor), nature (wind, lapping water, hull slaps, wake rush, birds, koel, insects).
 export class Sound {
-  constructor() { this.ctx = null; this.vol = { master: .8, engine: .15, nature: .8, music: .35 }; this.night = 0; }
+  constructor() { this.ctx = null; this.vol = { master: .8, engine: .15, nature: .8, music: .35 }; this.night = 0; this.rain = 0; this.fire = 0; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -46,6 +46,11 @@ export class Sound {
     loop(this.white).connect(this.rushF).connect(this.rushG).connect(this.nat);
     // insects: narrow band noise, amplitude-modulated
     const insG = gain(.0035); this.insG = insG;
+    // rain: soft hiss + low patter; campfire: warm rumble (crackles are scheduled in update)
+    this.rainG = gain(0); loop(this.white).connect(filt('bandpass', 2400, .45)).connect(filt('lowpass', 5000)).connect(this.rainG).connect(this.nat);
+    this.rainLo = gain(0); loop(brown).connect(filt('lowpass', 600)).connect(this.rainLo).connect(this.nat);
+    this.fireG = gain(0); loop(brown).connect(filt('lowpass', 380)).connect(this.fireG).connect(this.nat);
+    this.nextDrip = 0; this.nextCrack = 0;
     loop(this.white).connect(filt('bandpass', 5200, 7)).connect(insG).connect(this.nat);
     const lfo = C.createOscillator(); lfo.frequency.value = 38; const lfoG = gain(.003);
     lfo.connect(lfoG).connect(insG.gain); lfo.start();
@@ -158,6 +163,8 @@ export class Sound {
   splash(k = 1) { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 700 + Math.random() * 500, 1, .35 * k + .1, .03 * k, Math.random() * 1.2 - .6); this.burst('bandpass', 2200, 1.5, .12, .01 * k, 0, .02); } }
   plop() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(420, 900, t, .12, .03, 0, 3000); this.burst('bandpass', 1400, 1.2, .2, .012, 0, .01); } }
 
+  world(rain, fire) { this.rain = rain; this.fire = fire; }
+
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
   update(speed, thr, waveMotion) {
     if (!this.ctx || this.ctx.state !== 'running') return;
@@ -185,8 +192,12 @@ export class Sound {
       this.nextSlap = t + 1.2 + Math.random() * 2.2;
     }
     this.insG.gain.setTargetAtTime(.0035 + this.night * .012, t, 1);
-    if (t > this.nextBird) { if (Math.random() > this.night) this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
+    if (t > this.nextBird) { if (Math.random() > this.night && this.rain < .3) this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
     if (t > this.nextKoel) { if (this.night < .5) this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
+    this.rainG.gain.setTargetAtTime(this.rain * .05, t, .5); this.rainLo.gain.setTargetAtTime(this.rain * .05, t, .5);
+    this.fireG.gain.setTargetAtTime(this.fire * .09, t, .3);
+    if (this.rain > .15 && t > this.nextDrip) { this.burst('bandpass', 1800 + Math.random() * 3000, 3, .05, .006 + Math.random() * .01 * this.rain, Math.random() * 1.6 - .8); this.nextDrip = t + .03 + Math.random() * .25 / this.rain; }
+    if (this.fire > .02 && t > this.nextCrack) { this.burst('highpass', 1800 + Math.random() * 2500, .8, .03 + Math.random() * .04, .02 + Math.random() * .05 * this.fire, Math.random() * .6 - .3); this.nextCrack = t + .05 + Math.random() * .4; }
     this.music(t);
   }
 }

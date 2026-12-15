@@ -1,17 +1,41 @@
 # Cove
 
-A small, good-looking lake you drive a boat around. Built with three.js, runs in the browser and on Android.
+A small, good-looking lake you drive a boat around. No rush, just water. Built with three.js, runs in the browser, on Android and on iPhone.
 
 **Features**
 - Realistic water: Gerstner waves, planar reflections, screen-space refraction, depth-based colour, caustics, shore foam, live ripple wake simulation
-- Islands, forests that sway in the wind, shoreline rocks, birds, drifting clouds, sun glow and soft shadows
-- The boat floats on the waves, banks into turns and can't leave the water
-- Procedural sound: outboard motor, lapping water, hull slaps, wind, songbirds, a koel and insects
+- Islands, forests that sway in the wind, shoreline rocks, lotus shallows, birds, drifting clouds, sun glow and soft shadows
+- The boat (a 12 m fishing trawler with a calm angler on the aft deck) floats on the waves, banks into turns and can't leave the water
+- Procedural sound: motor hum, lapping water, hull slaps, wind, songbirds, a koel and insects
 - Graphics presets Low, Medium, High and Ultra, plus custom settings (resolution, reflections, refraction, shadows, wave detail, forest density, glow, clouds, anti-aliasing, FPS counter)
 
-**Controls**
+### Helm view
+Tap **helm view** (or press **V**) to stand at the bow behind a wooden ship's wheel with a brass compass. Drag across the lower part of the screen to turn the wheel (it eases back to centre on its own) and drag higher up to look around. Pick **stop**, **slow** or **steady** to set the throttle and just steer. The horizon stays level while the boat rolls under you. Tap **chase view** to go back.
+
+### Day and night
+- Five vibes: Sunrise, Day, Golden, Dusk and Night (Settings → Vibe)
+- With **Time flows** on, the lake moves through them by itself: sunrise → day → golden hour → dusk → night → sunrise, roughly a 17 minute loop
+- The **night** button fades straight to a starry sky with a moon and the Milky Way. At night the wake, the shoreline and your taps glow with bioluminescence, fish jump, fireflies come out, lotus flowers glow and the boat's lantern lights up. Tap it again to go back to the time you were at
+
+### Living world
+- **Family camp**: a tent, a crackling campfire with embers and smoke, and a family sitting round it on logs. The fire glows brighter as it gets dark, and you hear it when you sail close
+- **Deer** graze and wander down to drink on the far shore. Get too close and they look up, then bolt back into the forest
+- **Passing showers** roll in every few minutes and last about a minute: rain streaks, ripples on the water, heavier mist, darker clouds and the sound of rain
+- **Morning mist** hangs low over the water, thickest at sunrise
+
+Each of these has an on/off switch under Settings → World.
+
+### Music and sound
+Chill lo-fi music is generated live: slow overlapping pads (Fmaj7, Em7, Dm9, Cmaj7) with the odd soft pluck through a warm echo, so it never loops or cuts out. Master, engine, water and nature, and music each have their own slider in Settings → Sound, and **motor on/off** mutes the engine.
+
+### Cruise and zen mode
+- **cruise** turns on an autopilot that slowly floats you around the lake
+- **zen** hides the title, speed and buttons so it's just the view. Tap the faded zen button to bring them back
+
+### Controls
 - Phone: hold the left side of the screen to steer and throttle, drag the right side to look
-- Keyboard: W A S D or arrows, Shift to boost, drag the mouse to look
+- Keyboard: W A S D or arrows, Shift to boost, drag the mouse to look, V to switch between chase and helm view
+- Helm view: drag low to turn the wheel, drag high to look, stop / slow / steady for throttle
 
 ## Play
 

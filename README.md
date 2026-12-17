@@ -4,6 +4,7 @@ A small, good-looking lake you drive a boat around. Built with three.js, runs in
 
 **Features**
 - Realistic water: Gerstner waves, planar reflections, screen-space refraction, depth-based colour, caustics, shore foam, live ripple wake simulation
+- See-through sea-blue water: stones, weed, schools of fish with shadows and winding deep trenches below the boat, day and night
 - Islands, forests that sway in the wind, shoreline rocks, birds, drifting clouds, sun glow and soft shadows
 - The boat floats on the waves, banks into turns and can't leave the water
 - Procedural sound: outboard motor, lapping water, hull slaps, wind, songbirds, a koel and insects

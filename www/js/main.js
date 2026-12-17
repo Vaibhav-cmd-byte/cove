@@ -27,6 +27,7 @@ import { save as store } from './core/save.js';
 import { createYoga } from './activities/yoga.js';
 import { ABOVE, aboveWater, tileGrid, splitInstances, createDynRes } from './core/perf.js';
 import { createRadio } from './activities/radio.js';
+import { createUnderwater, CAUSTICS, UNDER } from './world/underwater.js';
 
 const $ = id => document.getElementById(id);
 
@@ -34,7 +35,7 @@ const $ = id => document.getElementById(id);
 const PRESETS = {
   low:    { res: .55, refl: 0,   refr: 0,  shadow: 0,    detail: 3, trees: .3,  bloom: 0, clouds: 0, aa: 0 },
   medium: { res: .75, refl: .35, refr: .5, shadow: 0,    detail: 5, trees: .6,  bloom: 1, clouds: 1, aa: 0 },
-  high:   { res: .85, refl: .7,  refr: .5, shadow: 1024, detail: 7, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
+  high:   { res: .85, refl: .7,  refr: 1, shadow: 1024, detail: 7, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
   ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
 };
 const touch = matchMedia('(pointer:coarse)').matches;
@@ -54,7 +55,7 @@ const HOR = new THREE.Color(.60, .68, .72), ZEN = new THREE.Color(.20, .36, .58)
 const SUN = new THREE.Vector3(.32, .27, -.9).normalize();
 scene.fog = new THREE.FogExp2(HOR.clone(), .0023);
 const winU = { value: 0 }, fireLU = { value: new THREE.Vector4(0, 0, 0, 0) }, lanLU = { value: new THREE.Vector4(0, 0, 0, 0) };
-const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 }, nightU = { value: 0 }, bioU = { value: 0 }, rainU = { value: 0 }, mistU = { value: 0 };
+const timeU = { value: 0 }, cloudsU = { value: 1 }, bedTintU = { value: 1 }, nightU = { value: 0 }, bioU = { value: 0 }, rainU = { value: 0 }, mistU = { value: 0 }, fillU = { value: .4 };
 
 const GLSL_NOISE = `
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -112,7 +113,7 @@ function applyP(P) {
   sunL.color.copy(SUNC); sunL.intensity = P.li; hemi.intensity = P.hemi; renderer.toneMappingExposure = P.exp;
   WAVES.forEach((w, i) => { w.z = BASEA[i] * P.calm; });
   motes.material.opacity = P.glow; motes.material.color.setRGB(...P.mcol); motes.material.size = P.msz;
-  nightU.value = P.night; bioU.value = P.bio;
+  nightU.value = P.night; bioU.value = P.bio; fillU.value = .17 + P.night * .45;
   winU.value = Math.min(1.6, P.lan * .22 + P.night * .5);
   lantern.light.intensity = P.lan; lantern.glass.material.emissiveIntensity = .2 + P.lan * .6;
   lotusMat.emissive.setRGB(.25 + P.night * .6, .06 + P.night * .1, .12 + P.night * .3);
@@ -138,15 +139,22 @@ function moodStep(dt) {
 
 // ================= terrain =================
 const tg = new THREE.PlaneGeometry(1600, 1600, 320, 320); tg.rotateX(-Math.PI / 2);
+let bedAt;   // the ground exactly as it is drawn (cheaper than H, and nothing floats or sinks)
 {
   const p = tg.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
   tg.computeVertexNormals();
+  const hs = new Float32Array(p.count); for (let i = 0; i < p.count; i++) hs[i] = p.getY(i);
+  bedAt = (x, z) => {
+    const gx = Math.min(Math.max((x + 800) / 5, 0), 319.99), gz = Math.min(Math.max((z + 800) / 5, 0), 319.99), ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, q = iz * 321 + ix;
+    const a = hs[q], d = hs[q + 1], b = hs[q + 321], c = hs[q + 322];
+    return fx + fz < 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+  };
   const n = tg.attributes.normal, col = new Float32Array(p.count * 3), c = new THREE.Color(), t = new THREE.Color();
-  const bed = new THREE.Color(.34, .33, .22), sand = new THREE.Color(.55, .47, .30), wet = new THREE.Color(.30, .27, .18),
+  const bed = new THREE.Color(.47, .43, .30), deepC = new THREE.Color(.30, .33, .33), sand = new THREE.Color(.55, .47, .30), wet = new THREE.Color(.30, .27, .18),
     g1 = new THREE.Color(.10, .18, .05), g2 = new THREE.Color(.19, .25, .08), rock = new THREE.Color(.26, .25, .22), rock2 = new THREE.Color(.42, .40, .36);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = n.getY(i), v = fbm(x * .02, z * .02, 3) * .5 + .5;
-    if (y < -.2) c.copy(bed).lerp(wet, sstep(-.2, -3, y) * .5);
+    if (y < -.2) c.copy(wet).lerp(bed, sstep(-.2, -1.6, y)).lerp(deepC, Math.max(sstep(-11, -17, y), sstep(.93, .74, ny)));
     else if (y < 1.5) c.copy(wet).lerp(sand, sstep(-.1, .9, y));
     else { c.copy(g1).lerp(g2, v); t.copy(rock).lerp(rock2, sstep(60, 120, y) * .7 + v * .3); c.lerp(t, Math.max(sstep(.86, .62, ny), sstep(85, 120, y))); }
     col.set([c.r, c.g, c.b], i * 3);
@@ -155,11 +163,11 @@ const tg = new THREE.PlaneGeometry(1600, 1600, 320, 320); tg.rotateX(-Math.PI / 
 }
 const tMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
 tMat.onBeforeCompile = s => {
-  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU; s.uniforms.uNight = nightU;
+  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU; s.uniforms.uNight = nightU; s.uniforms.uFill = fillU;
   s.vertexShader = 'varying vec3 vW;varying float vNy;\n' + s.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;vNy=normal.y;');
-  s.fragmentShader = `varying vec3 vW;varying float vNy;uniform float uTime,uBedTint,uNight;${GLSL_NOISE}
-float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){float tt=t*(1.-(3.5/float(n+1)));i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));c+=1./length(vec2(p.x/(sin(i.x+tt)/inten),p.y/(cos(i.y+tt)/inten)));}c/=4.;c=1.17-pow(c,1.4);return pow(abs(c),8.);}
+  s.fragmentShader = `varying vec3 vW;varying float vNy;uniform float uTime,uBedTint,uNight,uFill;${GLSL_NOISE}
+${CAUSTICS}
 ` + s.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
   float dfade=exp(-length(vW-cameraPosition)*.006);
@@ -167,13 +175,19 @@ float caus(vec2 p,float t){vec2 i=p;float c=1.,inten=.005;for(int n=0;n<4;n++){f
   diffuseColor.rgb*=.82+.25*n1+dfade*(.18*n2+.12*n3-.15);
   float rk=smoothstep(.85,.62,vNy);
   diffuseColor.rgb*=1.-rk*(.12+.12*sin(vW.y*1.6+n1*5.));
+  if(vW.y<-.5){float near=1.-smoothstep(45.,85.,length(vW-cameraPosition));
+   float rip=sin(vW.x*2.1+vW.z*1.2+n1*9.+n2*1.5);diffuseColor.rgb*=1.+.07*rip*near*(1.-rk);
+   float field=smoothstep(.48,.72,vn(vW.xz*.07+3.))*smoothstep(-.5,-1.5,vW.y)*near*(1.-rk);
+   if(field>.01){vec2 q=vW.xz*2.9+n2*.35,ci=floor(q),cf=fract(q);float f1=9.,f2=9.;vec2 id=ci;
+    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){vec2 g=vec2(float(a),float(b));vec2 h=vec2(hs(ci+g),hs(ci+g+37.));float dd=length(g+h*.8+.1-cf);if(dd<f1){f2=f1;f1=dd;id=ci+g;}else if(dd<f2)f2=dd;}
+    float pb=hs(id+7.),st=smoothstep(.04,.22,f2-f1)*step(.42,hs(id+19.));vec3 pc=mix(vec3(.17,.17,.16),vec3(.46,.42,.34),pb*pb)*(1.15-f1*.6);
+    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-field*.18),pc,field*st*.8);}}
   float wetK=smoothstep(.9,.15,vW.y)*smoothstep(-.8,-.2,vW.y);
   diffuseColor.rgb*=1.-.35*wetK;`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.62*wetK;')
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  {float dep=-vW.y;if(dep>0.){vec2 cp=mod(vW.xz*.22,6.28318)-250.;float cs=caus(cp,uTime*.6);
-  totalEmissiveRadiance+=vec3(.8,1.,.9)*clamp(cs,0.,1.)*.55*(1.-uNight*.9)*exp(-dep*.22)*smoothstep(0.,.6,dep);
-  diffuseColor.rgb*=mix(vec3(1.),vec3(.45,.75,.68),smoothstep(0.,5.,dep)*uBedTint);}}`);
+  if(vW.y<0.){float dep=-vW.y;totalEmissiveRadiance+=bedLight(vW,diffuseColor.rgb,uTime,uNight,uFill);
+  vec3 tn=mix(vec3(1.),vec3(.30,.74,.90),smoothstep(0.,6.,dep)*uBedTint);diffuseColor.rgb*=tn;totalEmissiveRadiance*=tn;}`);
 };
 const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
@@ -859,6 +873,7 @@ simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), simMat));
 // ================= reflection + refraction targets =================
 const reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 const refrRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+refrRT.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);   // how far down you are really looking
 const mirrorCam = new THREE.PerspectiveCamera(); mirrorCam.layers.enable(ABOVE); const mirrorVP = new THREE.Matrix4();
 const clip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), .35)];
 const resU = new THREE.Vector2(1, 1);
@@ -870,7 +885,7 @@ const wMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   defines: {},
   uniforms: {
-    uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRes: { value: resU },
+    uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRefrZ: { value: refrRT.depthTexture }, uNF: { value: new THREE.Vector2(.3, 6000) }, uNight: nightU, uRefrT: { value: new THREE.Vector2() }, uRes: { value: resU },
     uMVP: { value: mirrorVP }, uWaves: { value: WAVES }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uFog: { value: HOR }, uZen: { value: ZEN },
     uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uFireL: fireLU, uLanL: lanLU, uReflOn: { value: 1 }, uDetail: { value: 7 }
   },
@@ -881,9 +896,10 @@ const wMat = new THREE.ShaderMaterial({
   vec3 o=vec3(0.);for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,w.xz)-c*uTime);o.y+=v.z*fade*sin(f);o.xz+=.6*v.z*fade*v.xy*cos(f);}
   vec2 su=w.xz/${SS.toFixed(1)}+.5;if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.)o.y+=texture2D(uSim,su).r;
   w+=o;vW=w;vD=d;vH=o.y;vFade=fade;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader: `uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform vec2 uRes;uniform mat4 uMVP;uniform vec4 uWaves[4];
+  fragmentShader: `uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform highp sampler2D uRefrZ;uniform float uNight;uniform vec2 uRes,uNF,uRefrT;uniform mat4 uMVP;uniform vec4 uWaves[4];
   uniform vec3 uSun,uSunCol,uFog,uZen;uniform vec4 uBoat;
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
+  float eyeZ(vec2 u){return uNF.x*uNF.y/(uNF.y-(uNF.y-uNF.x)*texture2D(uRefrZ,u).r);}
   void main(){
   vec2 d=vW.xz-uBoat.xy,fw=uBoat.zw,sd=vec2(fw.y,-fw.x);float qf=dot(d,fw),qs=dot(d,sd);
   float e=(qf*qf)/(5.7*5.7)+(qs*qs)/(1.55*1.55);if(e<1.)discard;
@@ -912,17 +928,21 @@ const wMat = new THREE.ShaderMaterial({
   vec3 col;float alpha;
 #ifdef REFR
   vec2 suv=gl_FragCoord.xy/uRes;vec2 ruv2=clamp(suv+N.xz*.035*clamp(dd*.4,0.,1.),.001,.999);
+  float zw=1./gl_FragCoord.w,zr=eyeZ(ruv2);if(zr<zw){ruv2=suv;zr=eyeZ(suv);}
   vec3 under=texture2D(uRefr,ruv2).rgb;
-  vec3 tr=exp(-vec3(.42,.11,.095)*dd*1.1);
-  vec3 scat=mix(vec3(.04,.25,.22),vec3(.005,.045,.05),1.-exp(-dd*.15))*(1.-exp(-dd*.35))*(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;
-  scat+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
-  scat*=1.-uBio*.55;
+  zr=(zr+max(eyeZ(ruv2+uRefrT),zw)+max(eyeZ(ruv2-uRefrT),zw)+max(eyeZ(ruv2+uRefrT*vec2(1.,-1.)),zw)+max(eyeZ(ruv2-uRefrT*vec2(1.,-1.)),zw))*.2;   // soft edges
+  // real water between you and what you see, along the bent ray
+  float L=min(max(zr-zw,0.)*dist/zw*V.y,40.)/sqrt(1.-(1.-V.y*V.y)*.565);
+  vec3 tr=exp(-vec3(.190,.040,.021)*L);
+  vec3 scat=mix(vec3(.015,.27,.38),vec3(.004,.085,.22),1.-exp(-L*.085))*(1.-exp(-L*.07))*(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*.9;
+  scat+=vec3(.015,.09,.11)*clamp(vH*3.,0.,1.);
+  scat*=1.-uBio*.45;
   col=(under*tr+scat)*(1.-fres)+refl*fres+spec;alpha=1.;
 #else
-  vec3 body=mix(vec3(.05,.30,.26),vec3(.004,.04,.045),1.-exp(-dd*.2));
-  body*=(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*1.15;body+=vec3(.02,.10,.085)*clamp(vH*3.,0.,1.);
-  float a=1.-exp(-dd*.5);
-  body*=1.-uBio*.55;
+  vec3 body=mix(vec3(.04,.36,.44),vec3(.006,.10,.22),1.-exp(-dd*.1));
+  body*=(.55+.6*max(uSun.y,0.))*dot(uSunCol,vec3(.3,.55,.15))*.95;body+=vec3(.015,.09,.11)*clamp(vH*3.,0.,1.);
+  float a=1.-exp(-dd*.075);
+  body*=1.-uBio*.45;
   col=body*a*(1.-fres)+refl*fres+spec;alpha=a*(1.-fres)+fres;
 #endif
   float n1=vn(vW.xz*.7+uTime*.15),n2=vn(vW.xz*2.1-uTime*.2);
@@ -942,6 +962,7 @@ const wMat = new THREE.ShaderMaterial({
 });
 const water = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200, 300, 300).rotateX(-Math.PI / 2), wMat);
 water.frustumCulled = false; scene.add(water);
+const under = createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU: bedTintU });
 const BASEA = WAVES.map(w => w.z);
 function waveH(x, z, t) {
   let y = 0; const d = Math.max(0, -H(x, z)), fade = Math.min(Math.max(d / 4, .15), 1);
@@ -1102,13 +1123,13 @@ function apply() {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.getDrawingBufferSize(resU);
     const rs = S.refl || .25; reflRT.setSize(Math.max(64, resU.x * rs | 0), Math.max(64, resU.y * rs | 0));
-    const fs = S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0));
+    const fs = { .5: .72, 1: 1 }[S.refr] || S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0)); wMat.uniforms.uRefrT.value.set(.5 / refrRT.width, .5 / refrRT.height);
   }
   wMat.uniforms.uReflOn.value = S.refl ? 1 : 0;
   wMat.uniforms.uDetail.value = S.detail;
   const refr = !!S.refr;
   if (builtRefr !== refr) { if (refr) wMat.defines.REFR = ''; else delete wMat.defines.REFR; wMat.needsUpdate = true; builtRefr = refr; }
-  bedTintU.value = refr ? .25 : 1;
+  bedTintU.value = refr ? 0 : 1; if (refr) camera.layers.disable(UNDER); else camera.layers.enable(UNDER);
   bloom.enabled = !!S.bloom; cloudsU.value = S.clouds ? 1 : 0;
   if (builtShadow !== S.shadow) {
     renderer.shadowMap.enabled = !!S.shadow; sunL.castShadow = !!S.shadow;
@@ -1499,7 +1520,7 @@ const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, cont
 
 modes.register('sailing', {
   enter() { crew.visible = true; apply(); },
-  update: (dt, t) => { me.x = st.x; me.z = st.z; return step(dt, t); },
+  update: (dt, t) => { me.x = st.x; me.z = st.z; const sp = step(dt, t); camOverride(); return sp; },
 });
 modes.register('walking', {
   enter(from, o) { crew.visible = false; walk.enter(from, o); },
@@ -1539,7 +1560,7 @@ $('radioBtn').onclick = () => radio.open();
 window.__dock = { fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
-let frameN = 0;
+let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats();
 const hasLight = o => { let f = false; o.traverse(c => { f = f || c.isLight; }); return f; };
 const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children).filter(o => !hasLight(o)).concat(radio.meshes);   // never lights: changing their number makes every material rebuild
 function frame() {
@@ -1548,6 +1569,7 @@ function frame() {
   autoQuality(raw); if (S.dyn && started && (aqLocked || !S.autoq)) dyn.sample(raw);
   const sp = modes.update(dt, t);
   worldStep(dt, t);
+  _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); under.update(dt, t, me, _boat, S.trees, SUN);
   acc += dt; let n = 0;
   while (acc > 1 / 60 && n < 3) {
     acc -= 1 / 60; n++;
@@ -1571,7 +1593,10 @@ function frame() {
   }
   for (const o of farProps) o.visible = o.userData.was;
   // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
-  if (S.refr) { camera.layers.disable(ABOVE); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); }
+  if (S.refr) {
+    const fd = scene.fog.density; scene.fog.density = 0; wMat.uniforms.uNF.value.set(camera.near, camera.far);   // no air haze under water
+    camera.layers.disable(ABOVE); camera.layers.enable(UNDER); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); camera.layers.disable(UNDER); scene.fog.density = fd;
+  }
   if (shadowNow && !(mirrorNow && S.refl)) renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(null); water.visible = true; spray.visible = true; brew.fpMug.visible = fpV;
   if (raysPass) {

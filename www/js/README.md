@@ -4,6 +4,7 @@
 - `audio.js`: all procedural sound
 - `core/`: `events.js` (event bus), `save.js` (one save file), `modes.js` (one active mode at a time)
 - `world/`: `terrain-height.js` (the lake shape: heights, islands)
+- `world/underwater.js`: what you see through the water (stones, weed, fish), on its own layer
 - `ui/`: `context-button.js` (the one action button)
 - `data/`: `species.js` (wildlife for the binoculars and journal)
 - `modes/`, `activities/`: new modes and rituals land here, one file each, from phase 1 on

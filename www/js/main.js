@@ -1221,6 +1221,16 @@ function makeComposer() {
 let builtRefr = null, builtShadow = -1;
 const dyn = createDynRes(() => apply(), { max: touch ? 1.25 : 1 });
 let gfxKey = '';
+// the little line top left: the controls for what you're doing right now
+function setHint() {
+  if (!started) return; const at = modes.name;
+  $('hint').textContent = at === 'swimming' ? (touch ? 'left side swims · right side looks' : 'wasd to swim · shift for faster · drag to look')
+    : at === 'walking' ? (touch ? 'left side walks · right side looks' : 'wasd to walk · shift to run · drag to look')
+    : at === 'sitting' ? 'drag to look around'
+    : S.view === 'helm' ? 'drag low to turn the wheel · drag high to look around'
+    : touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
+}
+modes.changed = setHint;
 function apply() {
   if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
   // phones get a lower pixel-ratio ceiling per preset. This is where sharpness starts; "keep it smooth" eases it down on phones that can't hold it
@@ -1261,7 +1271,7 @@ function apply() {
   helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); else if (modes.name === 'sitting') sit.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
   for (const b of document.querySelectorAll('#helmui button')) b.setAttribute('aria-pressed', +b.dataset.t === S.helmThr);
   if (modes.name === 'sailing') { camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix(); }
-  if (started) $('hint').textContent = hv ? 'drag low to turn the wheel · drag high to look around' : (touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise');
+  setHint();
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
   $('fps').hidden = !S.fps;
   sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
@@ -1315,7 +1325,7 @@ function markCustom() { const p = PRESETS[S.preset]; if (p && Object.keys(p).som
 $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
-  if (k === 'preset' && v === 'auto') { S.manual = 0; S.autoq = 1; tuneUp(); renderUI(); return; }
+  if (k === 'preset' && v === 'auto') { S.manual = 0; S.autoq = 1; tuneUp(); startProbe(); renderUI(); return; }
   if (k === 'preset') { S.manual = 1; dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps', 'cap'].includes(k)) markCustom(); }
   apply(); renderUI();
 });
@@ -1336,7 +1346,7 @@ $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!
 addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'swimming') swim.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
-if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
+if (!document.documentElement.requestFullscreen || !document.fullscreenEnabled || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
 fsBtn.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
 
 // ================= input =================
@@ -1585,8 +1595,28 @@ function tuneUp() {
   try { localStorage.setItem('cove.tier', S.preset); } catch (e) {}
   aqLocked = true; aqSamples = []; aqCool = 4; window.__tune = { gpu: device.gpu, tier: S.preset, ms };
 }
+// The quick timing above is often too careful on phones: a chip that has been idle is still running slow. So phones then try the
+// real thing: if a level runs at full speed, go one up and look again. Keep it if it holds (sharpness eases down to help), else step back.
+let probe = null;
+function startProbe() {
+  if (!touch) return; const mem = navigator.deviceMemory || 8;
+  probe = { xs: [], late: 0, wait: 1.2, from: null, max: mem <= 2 ? 1 : mem <= 3 ? 2 : 3 }; dyn.reset(); apply();
+}
+function probeStep(dt) {
+  if (dt < .1) probe.late = 0; else if (++probe.late < 12) return;   // one long frame is a hitch or a tab that was away; many in a row is a slow device
+  if (probe.wait > 0) { probe.wait -= dt; return; }
+  probe.xs.push(dt); if (probe.xs.length < 50) return;
+  const xs = probe.xs.sort((a, b) => a - b), fps = 1 / xs[xs.length >> 1], i = TIERS.indexOf(S.preset); probe.xs = []; let done = false;
+  if (probe.from && fps < 34) { const back = probe.from; probe = null; setTier(back); done = true; }
+  else if (fps < 34 && i > 0) { probe.max = i - 1; probe.wait = 1.2; setTier(TIERS[i - 1]); }   // the first guess was too heavy
+  else if (fps >= 55 && i >= 0 && i < probe.max) { probe.from = S.preset; probe.wait = 1.2; setTier(TIERS[i + 1]); }
+  else { probe = null; done = true; }
+  if (done) { aqLocked = true; aqSamples = []; aqCool = 4; aqLow = 0; try { localStorage.setItem('cove.probed', '1'); } catch (e) {} }
+  if (!$('panel').hidden) renderUI();
+}
 function autoQuality(dt) {
-  if (!S.autoq || S.manual || S.cap === 30) return;
+  if (!S.autoq || S.manual || S.cap === 30) { probe = null; return; }
+  if (probe) { probeStep(dt); return; }
   if (aqCool > 0) { aqCool -= dt; aqSamples = []; return; }
   aqSamples.push(dt);
   if (!aqLocked) {
@@ -1716,7 +1746,7 @@ function frame(now) {
   if (paused) return;
   if (!pacer.tick(now ?? performance.now(), S.cap)) { requestAnimationFrame(frame); return; }
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
-  autoQuality(raw); if (S.dyn && started && S.cap !== 30 && (aqLocked || !S.autoq)) dyn.sample(raw);
+  autoQuality(raw); if (S.dyn && started && !probe && S.cap !== 30 && (aqLocked || !S.autoq)) dyn.sample(raw);
   const sp = modes.update(dt, t);
   worldStep(dt, t);
   _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); under.update(dt, t, me, _boat, S.trees, SUN, camera.position.y < -.05 ? 70 : S.lod > 1 ? 130 : 95);
@@ -1803,6 +1833,8 @@ function prewarm() {
     renderer.clippingPlanes = clip; renderer.compile(scene, mirrorCam); renderer.clippingPlanes = [];   // reflection pass variants
     dv.prewarm(() => composer.render());
     if (firstRun && S.autoq) tuneUp();
+    let probed = false; try { probed = !!localStorage.getItem('cove.probed'); } catch (e) {}
+    if (S.autoq && !S.manual && (firstRun || (saved && saved.manual === 0 && !probed))) startProbe();   // also once for players an earlier version left on too low a level
   } catch (e) { console.warn('prewarm', e); }
   for (const o of hidden) o.visible = false; scene.fog.density = keepFog;
 }
@@ -1810,7 +1842,7 @@ const go = $('go'); $('golabel').textContent = 'warming up…';
 requestAnimationFrame(() => requestAnimationFrame(() => { prewarm(); go.disabled = false; $('golabel').textContent = 'drift'; }));
 go.onclick = () => {
   const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
-  $('hint').textContent = touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
+  setHint();
 };
 for (const o of [...radio.meshes, homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
 let deferred = null;

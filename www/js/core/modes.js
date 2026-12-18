@@ -7,7 +7,7 @@ export const modes = {
   set(name, opts) {
     if (name === this.name || !this.list[name]) return;
     const from = this.name; this.current.exit?.(name);
-    this.name = name; this.current = this.list[name]; this.current.enter?.(from, opts);
+    this.name = name; this.current = this.list[name]; this.current.enter?.(from, opts); this.changed?.(name);
   },
   update(dt, t) { return this.current.update(dt, t); },
 };

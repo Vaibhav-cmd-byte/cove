@@ -1,8 +1,9 @@
 // Builds dist/portal: Cove for game portals. Self-contained (nothing loaded from other sites), without the radio,
 // the "install app" button and the fullscreen button (portals have their own).
 // Run after scripts/vendor.sh:  node scripts/portal.mjs   then zip the *contents* of dist/portal.
+// For Game Jolt add --fullscreen: phones get the game with the browser bar on top there, so the button stays.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), src = path.join(root, 'www'), out = path.resolve(root, process.argv[2] || 'dist/portal');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), src = path.join(root, 'www'), args = process.argv.slice(2), keepFull = args.includes('--fullscreen'), out = path.resolve(root, args.find(a => !a.startsWith('--')) || 'dist/portal');
 if (!fs.existsSync(path.join(src, 'vendor/three.module.js'))) { console.error('run scripts/vendor.sh first'); process.exit(1); }
 if (fs.existsSync(out)) { console.error(out + ' already exists: delete it or pass another folder'); process.exit(1); }
 const put = (rel, data) => { const f = path.join(out, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
@@ -24,7 +25,7 @@ script('js/main.js');
 
 let html = fs.readFileSync(path.join(src, 'index.html'), 'utf8');
 const face = (fam, w, f) => `@font-face{font-family:"${fam}";font-weight:${w};font-display:swap;src:url(fonts/${f}.woff2) format("woff2")}`;
-html = must(html, /<link rel="preconnect"[^>]*>\s*<link href="https:\/\/fonts\.googleapis[^>]*>/, '<style>' + [face('Red Hat Display', 500, 'RedHatDisplay-Medium'), face('Red Hat Display', 800, 'RedHatDisplay-ExtraBold'), face('Red Hat Text', 400, 'RedHatText-Regular'), face('Red Hat Text', 500, 'RedHatText-Medium')].join('') + '\n#radioBtn,#inst,#full{display:none!important}</style>', 'font links');
+html = must(html, /<link rel="preconnect"[^>]*>\s*<link href="https:\/\/fonts\.googleapis[^>]*>/, '<style>' + [face('Red Hat Display', 500, 'RedHatDisplay-Medium'), face('Red Hat Display', 800, 'RedHatDisplay-ExtraBold'), face('Red Hat Text', 400, 'RedHatText-Regular'), face('Red Hat Text', 500, 'RedHatText-Medium')].join('') + `\n#radioBtn,#inst${keepFull ? '' : ',#full'}{display:none!important}</style>`, 'font links');
 html = must(html, /<!--radio-->[\s\S]*?<!--\/radio-->/, '<div id="radioPanel" hidden></div>', 'radio panel');
 html = must(html, /<script async src="https:\/\/cdn\.jsdelivr[^>]*><\/script>\s*<script type="importmap">[\s\S]*?<\/script>\s*/, '', 'import map');
 html = must(html, /<link rel="manifest"[^>]*>\s*/, '', 'manifest link');

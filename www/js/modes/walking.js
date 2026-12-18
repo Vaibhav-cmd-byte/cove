@@ -6,7 +6,9 @@ export function createWalking(ctx) {
   const { scene, camera, avatar, docks, keys, tj, sound, contextButton, onBoard } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2(), look = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3();
   let faceTo = null, faceT = 0, spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0, still = 0, cineT = 0, cineShot = 0;
+  let run = 0, told = false; try { told = !!localStorage.getItem('cove.runHint'); } catch (e) {}
   let fp = false; try { fp = localStorage.getItem('cove.walkView') === 'fp'; } catch (e) {}
+  let leapT = 0;
   const eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = fp ? 'shoulder view' : 'first person'; };
   const setFp = on => {
@@ -30,7 +32,7 @@ export function createWalking(ctx) {
       document.body.classList.add('walk');
     },
     get fp() { return fp; }, toggleView() { setFp(!fp); }, syncBtn: btn,
-    exit(to) { if (to !== 'sitting') avatar.root.visible = false; avatar.head.visible = true; for (const a of spot?.acts || []) contextButton.withdraw(a.id); camera.near = .3; camera.updateProjectionMatrix(); contextButton.withdraw('board'); document.body.classList.remove('walk'); },
+    exit(to) { run = 0; leapT = 0; contextButton.withdraw('leap'); if (to !== 'sitting') avatar.root.visible = false; avatar.head.visible = true; for (const a of spot?.acts || []) contextButton.withdraw(a.id); camera.near = .3; camera.updateProjectionMatrix(); contextButton.withdraw('board'); document.body.classList.remove('walk'); },
     // drag on the right side of the screen
     lookBy(dx, dy) { if (fp) { camYaw -= dx * .0045; fpPitch = Math.max(-1.1, Math.min(1, fpPitch - dy * .0035)); } else { camYaw -= dx * .006; camPitch = Math.max(-.25, Math.min(.7, camPitch + dy * .004)); } lookIdle = 0; },
     update(dt, t) {
@@ -43,7 +45,11 @@ export function createWalking(ctx) {
       still = mag > .08 || lookIdle < .1 ? 0 : still + dt;   // how long you've left the controls alone
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
       const wx = fx * iz + rx * ix, wz = fz * iz + rz * ix, wl = Math.hypot(wx, wz) || 1;
-      const max = keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4;
+      // the jetty is for running: push the joystick to its edge (or hold Shift) and you pick up speed over the planks
+      const push = Math.hypot(tj.x, tj.y) > .92 || keys.ShiftLeft || keys.ShiftRight, wood = surf === 'wood';
+      run += ((push && wood && mag > .08 ? 1 : 0) - run) * Math.min(1, dt * (push && wood ? 1.8 : 4));
+      const max = (keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4) * (1 - run) + 4.2 * run;
+      if (wood && !told && ctx.toast) { told = true; try { localStorage.setItem('cove.runHint', 1); } catch (e) {} ctx.toast('push the joystick all the way to run on the jetty'); }
       const tvx = mag > .08 ? wx / wl * max * mag : 0, tvz = mag > .08 ? wz / wl * max * mag : 0;
       const acc = 1 - Math.exp(-dt * 6); vel.x += (tvx - vel.x) * acc; vel.y += (tvz - vel.y) * acc;
       // move, sliding along the edge of where you can stand
@@ -62,6 +68,11 @@ export function createWalking(ctx) {
       const stepPh = avatar.update(dt, t, speed);
       if (speed > .3 && Math.sign(stepPh) !== Math.sign(lastStep)) sound.step && sound.step(surf, speed);
       lastStep = stepPh;
+      { const f = (fp ? 70 : 58) + run * 7; if (Math.abs(camera.fov - f) > .05) { camera.fov += (f - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }   // a little wider as you speed up
+      // running out of jetty with deep water ahead: leap
+      { let leap = false; if (surf === 'wood' && speed > 1.8 && ctx.canLeap && ctx.canLeap()) { const sx = Math.sin(hd), sz = Math.cos(hd); leap = !docks.groundAt(spot, pos.x + sx * 5, pos.z + sz * 5) && !docks.groundAt(spot, pos.x + sx * 5.6, pos.z + sz * 5.6) && ctx.H(pos.x + sx * 5.6, pos.z + sz * 5.6) < -1.9; }
+        if (leap) leapT = .9; else leapT -= dt;
+        if (leapT > 0 && ctx.onLeap && leap) contextButton.offer('leap', 'dive in', () => ctx.onLeap(), 5); else if (leapT <= 0) contextButton.withdraw('leap'); }
       // camera: over the shoulder, eases behind you as you walk
       lookIdle += dt;
       if (still > 14 && !(ctx.locked && ctx.locked())) {

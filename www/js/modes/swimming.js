@@ -17,7 +17,7 @@ const POSE = {
 const VIEWS = ['behind', 'waterline', 'first person'];
 
 export function createSwimming(ctx) {
-  const { camera, avatar, docks, keys, tj, sound, contextButton, H, ripple, toast, getBoat, onExit, breathOut = () => {}, BREATH = 38, floorAt = (x, z, h) => h } = ctx;
+  const { camera, avatar, docks, keys, tj, sound, contextButton, H, ripple, toast, getBoat, onExit, onAboard = () => {}, breathOut = () => {}, BREATH = 38, floorAt = (x, z, h) => h } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2();
   let spot = null, hd = 0, camYaw = 0, camPitch = .12, mode = 'tread', pitch = 0, anchor = 1.42, depth = .02, floatOn = false;
   let under = false, breath = 1, uwPitch = .25, vy = 0, bubT = 2, upNow = false, diveT = 0;
@@ -26,6 +26,10 @@ export function createSwimming(ctx) {
   const qy = new THREE.Quaternion(), qx = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
   const _a = new THREE.Vector3(), _c = new THREE.Vector3(), _l = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = 'view: ' + VIEWS[view]; };
+  // how far you are from the side of the hull (0 = touching)
+  const hullGap = (b, x, z) => { const ca = Math.cos(b.hd), sa = Math.sin(b.hd), lx = (x - b.x) * ca - (z - b.z) * sa, lz = (x - b.x) * sa + (z - b.z) * ca; return Math.hypot(Math.max(0, Math.abs(lx) - 2.4), Math.max(0, Math.abs(lz) - 6.6)); };
+  // the boat drifted onto you, or you floated up beneath it: slide out to the nearer side
+  const clearHull = (b, dt) => { const ca = Math.cos(b.hd), sa = Math.sin(b.hd), lx = (pos.x - b.x) * ca - (pos.z - b.z) * sa, s = lx < 0 ? -1 : 1; pos.x += ca * s * dt * 1.6; pos.z -= sa * s * dt * 1.6; };
   const deepEnough = (x, z) => H(x, z) < -.45;
   // a small ring that empties as you hold your breath; it lives right next to the round button, only while you're under
   let ring = document.getElementById('breath');
@@ -67,7 +71,7 @@ export function createSwimming(ctx) {
     vel.x += (tx - vel.x) * acc; vel.y += (tz - vel.y) * acc; vy += (ty + (mag < .08 && !drift ? .04 : 0) - vy) * acc;   // a little buoyancy when still
     let nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt, ny = pos.y + vy * dt;
     const b = getBoat(); if (b && ny > -2.2) { const ca = Math.cos(b.hd), sa = Math.sin(b.hd), lx = (nx - b.x) * ca - (nz - b.z) * sa, lz = (nx - b.x) * sa + (nz - b.z) * ca;
-      if (Math.abs(lx) < 1.7 && Math.abs(lz) < 5.9) { if (ny > -1.1) ny = Math.min(ny, -1.1); } }   // you can swim under the hull
+      if (Math.abs(lx) < 1.7 && Math.abs(lz) < 5.9) { if (ny > -1.1) { ny = Math.min(ny, -1.1); if (upNow || breath <= .12) { clearHull(b, dt); nx = pos.x; nz = pos.z; } } } }   // you can swim under the hull
     if (deepEnough(nx, nz)) { pos.x = nx; pos.z = nz; } else vel.multiplyScalar(.3);
     const floor = floorAt(pos.x, pos.z, H(pos.x, pos.z)) + .55; ny = Math.max(ny, floor); if (ny <= floor) vy = Math.max(vy, 0);
     pos.y = Math.min(ny, -.25);
@@ -116,8 +120,8 @@ export function createSwimming(ctx) {
       document.body.classList.add('walk', 'swim'); btn();
       camera.fov = 62; camera.near = .1; camera.updateProjectionMatrix();
       if (o.jump) {   // a running dive off the jetty: arc out, head first, in with a splash
-        jump = { t: 0, from: new THREE.Vector3(o.x, o.y, o.z), to: new THREE.Vector3(o.x + Math.sin(hd) * (o.dist || 4.5), 0, o.z + Math.cos(hd) * (o.dist || 4.5)), splashed: false };
-        pos.copy(jump.to); avatar.setSwim('crawl', 0);
+        jump = { t: 0, from: new THREE.Vector3(o.x, o.y, o.z), to: new THREE.Vector3(o.x + Math.sin(hd) * (o.dist || 4.5), 0, o.z + Math.cos(hd) * (o.dist || 4.5)), splashed: false, under: !!o.under, ride: o.ride || null };
+        pos.copy(jump.to); avatar.setSwim('crawl', 0); if (o.ride) camYaw = hd + Math.PI * .68;   // off the boat: watch from out over the water, the boat behind you
       } else { jump = null; pos.set(o.x, 0, o.z); avatar.setSwim('tread', 0); avatar.setWet(1); ripple(pos.x, pos.z, .4, 2.2); sound.splash && sound.splash(.4); }
       camT.set(pos.x - Math.sin(camYaw) * 5, 1.6, pos.z - Math.cos(camYaw) * 5); camera.position.copy(camT); camL.copy(pos);
     },
@@ -130,12 +134,16 @@ export function createSwimming(ctx) {
     update(dt, t) {
       // ---- the dive in ----
       if (jump) {
-        const j = jump; j.t += dt; const u = Math.min(1, j.t / 1.05);
+        const j = jump; j.t += dt; if (j.ride) { for (const q of [j.from, j.to]) { q.x += j.ride[0] * dt; q.z += j.ride[1] * dt; } pos.x = j.to.x; pos.z = j.to.z; }   // you leave a moving boat with its speed
+        const u = Math.min(1, j.t / 1.05);
         const x = lerp(j.from.x, j.to.x, u), z = lerp(j.from.z, j.to.z, u), y = lerp(j.from.y + 1, -.6, u) + Math.sin(u * Math.PI) * 1.1;
         pitch = lerp(.15, Math.PI / 2 + .55, Math.min(1, u * 1.3)); qy.setFromAxisAngle(Y, hd); qx.setFromAxisAngle(X, pitch); avatar.root.quaternion.copy(qy).multiply(qx);
         _a.set(0, 1, 0).applyQuaternion(avatar.root.quaternion); avatar.root.position.set(x - _a.x, y - _a.y, z - _a.z);
         avatar.update(dt, t, 0);
         if (u > .82 && !j.splashed) { j.splashed = true; ripple(j.to.x, j.to.z, .9, 3.2); ripple(j.to.x + .6, j.to.z + .4, .5, 2); sound.splash && sound.splash(1); avatar.setWet(1); }
+        if (j.under && u >= 1) {   // straight on down: the jump becomes the dive, no stop at the surface
+          jump = null; mode = 'tread'; anchor = 1; dive(); pos.y = -.6; vy = -1.5; vel.set(Math.sin(hd) * 1.1, Math.cos(hd) * 1.1); camYaw = hd; bubT = .15; return;
+        }
         if (j.t > 1.7) { jump = null; mode = 'tread'; camYaw = hd + Math.PI * .8; idle = 0; }   // turn the camera to look back at you, the jetty and camp
         else { camT.set(x - Math.sin(camYaw) * 5.5, 1.8, z - Math.cos(camYaw) * 5.5); camera.position.lerp(camT, 1 - Math.exp(-dt * 3)); camL.lerp(_l.set(x, Math.max(.2, y), z), 1 - Math.exp(-dt * 6)); camera.lookAt(camL); return; }
       }
@@ -162,7 +170,7 @@ export function createSwimming(ctx) {
       // ---- move: water only; a beach lets you walk out ----
       let nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt;
       const b = getBoat(); if (b) { const ca = Math.cos(b.hd), sa = Math.sin(b.hd), lx = (nx - b.x) * ca - (nz - b.z) * sa, lz = (nx - b.x) * sa + (nz - b.z) * ca;
-        if (Math.abs(lx) < 2.4 && Math.abs(lz) < 6.6) { nx = pos.x; nz = pos.z; vel.multiplyScalar(.3); } }
+        if (Math.abs(lx) < 2.4 && Math.abs(lz) < 6.6) { if (hullGap(b, pos.x, pos.z) === 0) clearHull(b, dt); nx = pos.x; nz = pos.z; vel.multiplyScalar(.3); } }
       if (deepEnough(nx, nz)) { pos.x = nx; pos.z = nz; }
       else {
         const shore = docks.spots.find(s => docks.groundAt(s, nx + Math.sin(hd) * 1.2, nz + Math.cos(hd) * 1.2));
@@ -170,7 +178,7 @@ export function createSwimming(ctx) {
         if (deepEnough(nx, pos.z)) pos.x = nx; else if (deepEnough(pos.x, nz)) pos.z = nz; else vel.multiplyScalar(.4);
       }
       const A = spot.area, far = Math.hypot(pos.x - A.x, pos.z - A.z) - (A.r + 70);
-      if (far > 0) { pos.x -= (pos.x - A.x) / (A.r + 70 + far) * far * dt; pos.z -= (pos.z - A.z) / (A.r + 70 + far) * far * dt; if (!warned) { warned = true; toast('that\'s far enough from shore. the water gets cold out here'); } }
+      if (far > 0) { pos.x -= (pos.x - A.x) / (A.r + 70 + far) * far * dt; pos.z -= (pos.z - A.z) / (A.r + 70 + far) * far * dt; if (!warned) { warned = true; toast(spot.open ? 'that\'s far enough from the boat. the water gets cold out here' : 'that\'s far enough from shore. the water gets cold out here'); } }
       // ---- body and strokes ----
       const spd = vel.length();
       avatar.setSwim(mode, spd / Math.max(.4, vmax || 1));
@@ -185,8 +193,10 @@ export function createSwimming(ctx) {
       // ---- buttons: float, and the ladder at the end of the jetty ----
       const j = spot.jetty; let ladder = false;
       if (j) { const ex = j.cx - Math.sin(j.ang) * j.half, ez = j.cz - Math.cos(j.ang) * j.half; ladder = Math.hypot(pos.x - ex, pos.z - ez) < 2.6; }
-      if (ladder) contextButton.offer('climb', 'climb out', () => onExit(spot, spot.land[0], spot.land[1], spot.hd, true), 4); else contextButton.withdraw('climb');
-      if (!floatOn && !ladder && spd >= .15 && H(pos.x, pos.z) < -1.6) contextButton.offer('dive', 'dive', dive, 3); else contextButton.withdraw('dive');   // a duck dive while you're swimming; still, you get to float
+      const near = spot.open && b && hullGap(b, pos.x, pos.z) < 2; if (near) ladder = true;
+      if (near) contextButton.offer('climb', 'climb aboard', onAboard, 4);
+      else if (ladder) contextButton.offer('climb', 'climb out', () => onExit(spot, spot.land[0], spot.land[1], spot.hd, true), 4); else contextButton.withdraw('climb');
+      if (!floatOn && !ladder && (spd >= .15 || spot.open) && H(pos.x, pos.z) < -1.6) contextButton.offer('dive', 'dive', dive, 3); else contextButton.withdraw('dive');   // a duck dive while you're swimming; still, you get to float
       if (spd < .15 && !ladder) contextButton.offer('float', floatOn ? 'turn over' : 'float on your back', () => { floatOn = !floatOn; idle = 0; }, 2); else if (!floatOn) contextButton.withdraw('float');
       // ---- camera ----
       const head = avatar.head.getWorldPosition(_l);

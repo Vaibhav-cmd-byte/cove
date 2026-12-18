@@ -464,15 +464,42 @@ const pile = new THREE.Group(); pile.visible = false; scene.add(pile);
   const hb = new THREE.Mesh(new THREE.CylinderGeometry(.3, .32, .02, 22), new THREE.MeshStandardMaterial({ color: 0xd8b46a, roughness: .85 })); hb.position.y = .1; pile.add(hb);
   const hc = new THREE.Mesh(new THREE.CylinderGeometry(.12, .14, .13, 18), hb.material); hc.position.y = .17; pile.add(hc);
   pile.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); }
-function startSwim() {
-  const p = walk.pos, sp = walk.spot, a = nearWater.dir, g = docks.groundAt(sp, p.x, p.z);
+function startSwim(leap) {   // leap: a running jump off the jetty, the way you're facing, straight under
+  const p = walk.pos, sp = walk.spot, a = leap ? walk.hd : nearWater.dir, g = docks.groundAt(sp, p.x, p.z);
   if (avatar.outfit === 'land') { pile.position.set(p.x - Math.sin(a) * .5, (g ? g.y : p.y) + .03, p.z - Math.cos(a) * .5); pile.rotation.y = a; pile.userData.spot = sp; pile.visible = true; }
-  if (g && g.surf === 'wood') { let L = 4.5; while (L < 8 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.6) L += .5; modes.set('swimming', { spot: sp, jump: true, x: p.x, y: g.y, z: p.z, hd: a, dist: L }); return; }
+  if (g && g.surf === 'wood') { let L = 4.5; while (L < 8 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.6) L += .5; modes.set('swimming', { spot: sp, jump: true, x: p.x, y: g.y, z: p.z, hd: a, dist: leap ? Math.max(L, 5.6) : L, under: !!leap }); return; }
   let L = 1.5; while (L < 12 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.7) L += .5;
   fadeSoft(() => modes.set('swimming', { spot: sp, x: p.x + Math.sin(a) * L, z: p.z + Math.cos(a) * L, hd: a }));
 }
+// ---- straight off the boat, anywhere it's deep: over the side, under, and back aboard when you swim up to the hull ----
+const lakeSpot = { id: 'lake', open: true, land: [0, 0], hd: 0, dir: [0, 1], area: { x: 0, z: 0, r: 50 }, acts: [] };
+function diveSide() {
+  const ok = s => { const rx = Math.cos(st.hd) * s, rz = -Math.sin(st.hd) * s; let d = 0; for (const L of [4, 6, 8]) { const h = H(st.x + rx * L, st.z + rz * L); if (h > -2.6) return 0; d -= h; } return d; };
+  const a = ok(1), b = ok(-1); return !a && !b ? 0 : a >= b ? 1 : -1;
+}
+function boatDive() {
+  $('choice').hidden = true;
+  const s = diveSide(); if (!s || modes.name !== 'sailing' || st.dock || st.moored) { if (!s) toast('too shallow here. drift out a little'); return; }
+  if (bino.on) setBino(false); if (S.cruise) { S.cruise = 0; apply(); } fishing.stop(true);
+  for (const id of ['bfish', 'dock']) contextButton.withdraw(id);
+  const hd = st.hd + s * Math.PI / 2;
+  Object.assign(lakeSpot.area, { x: st.x, z: st.z }); st.thr = 0; st.wheel = 0; pile.visible = false;   // your clothes stay on deck
+  modes.set('swimming', { spot: lakeSpot, jump: true, under: true, x: st.x + Math.sin(hd) * 1.5, y: st.y + 1.5, z: st.z + Math.cos(hd) * 1.5, hd, dist: 4.8, ride: [st.vx, st.vz] });
+}
+function climbAboard() {
+  fadeSoft(() => {
+    modes.set('sailing'); avatar.root.visible = false; avatar.setOutfit('land'); st.camYaw = 0; st.thr = 0;
+    camera.position.set(st.x - Math.sin(st.hd) * 23, st.y + 8.5, st.z - Math.cos(st.hd) * 23); camLook.set(st.x, st.y + 2.6, st.z);
+    toast('back on deck, dripping');
+  });
+}
 function swimExit(spot, x, z, hd, ladder) {
-  fadeSoft(() => { modes.set('walking', { spot, at: [x, z], hd }); avatar.setWet(1); if (pile.visible) toast(ladder ? 'out of the water. your clothes are where you left them' : 'dripping. your clothes are where you went in', 5000); });
+  fadeSoft(() => {
+    if (!st.moored) {   // you left the boat out on the lake and swam ashore: it comes in to the nearest mooring, with your clothes
+      st.moored = spot; const g = docks.groundAt(spot, x, z); pile.position.set(x + Math.sin(hd) * .9, (g ? g.y : .5) + .03, z + Math.cos(hd) * .9); pile.rotation.y = hd; pile.userData.spot = spot; pile.visible = true;
+      modes.set('walking', { spot, at: [x, z], hd }); avatar.setWet(1); toast('ashore. the boat is tied up and your clothes are here', 5000); return;
+    }
+    modes.set('walking', { spot, at: [x, z], hd }); avatar.setWet(1); if (pile.visible) toast(ladder ? 'out of the water. your clothes are where you left them' : 'dripping. your clothes are where you went in', 5000); });
 }
 // ---- sleep: the tent at night ----
 const tentFront = (() => { const [tx, , tz] = homeCamp.tent, [fx, , fz] = homeCamp.fire, d = Math.hypot(fx - tx, fz - tz); return [tx + (fx - tx) / d * 1.9, tz + (fz - tz) / d * 1.9]; })();
@@ -807,8 +834,11 @@ function worldStep(dt, t) {
   angler.line.visible = angler.bob.visible = !(fishing.active && fishing.st.onBoat);
   if (modes.name === 'sailing' && started && !st.dock && !st.moored && !bino.on) {
     const spd = Math.hypot(st.vx, st.vz);
-    if (!fishing.active) { if (spd < .7 && !S.cruise) contextButton.offer('bfish', 'cast a line', startBoatFishing, .5); else contextButton.withdraw('bfish'); }
-    else if (fishing.st.onBoat && spd > 1.3 && fishing.st.state !== 'caught') fishing.stop();
+    const side = fishing.active ? 0 : diveSide();   // deep enough beside the boat to jump?
+    if (!fishing.active) {
+      if (spd < .7 && !S.cruise) contextButton.offer('bfish', side ? 'fish or dive' : 'cast a line', side ? () => choose([{ label: 'cast a line', run: startBoatFishing }, { label: 'dive in', run: boatDive }]) : startBoatFishing, .5);
+      else if (side) contextButton.offer('bfish', 'dive in', boatDive, .5); else contextButton.withdraw('bfish');
+    } else { contextButton.withdraw('bfish'); if (fishing.st.onBoat && spd > 1.3 && fishing.st.state !== 'caught') fishing.stop(); }
   } else contextButton.withdraw('bfish');
   cooking.update(dt, t, camera.position);
   invitations(dt);
@@ -1405,7 +1435,7 @@ function step(dt, t) {
   st.thr += (thr - st.thr) * Math.min(1, dt * 3); st.steer += (steer - st.steer) * Math.min(1, dt * 5);
   const fx = Math.sin(st.hd), fz = Math.cos(st.hd);
   st.vx += fx * st.thr * 3.2 * boost * dt; st.vz += fz * st.thr * 3.2 * boost * dt;
-  let vf = st.vx * fx + st.vz * fz, vs = st.vx * fz - st.vz * fx; vf *= Math.exp(-.35 * dt); vs *= Math.exp(-1.8 * dt);
+  let vf = st.vx * fx + st.vz * fz, vs = st.vx * fz - st.vz * fx; vf *= Math.exp(-(modes.name === 'swimming' ? 1.1 : .35) * dt); vs *= Math.exp(-1.8 * dt);   // nobody aboard: it settles and waits for you
   st.vx = fx * vf + fz * vs; st.vz = fz * vf - fx * vs;
   st.hd -= st.steer * .6 * Math.min(Math.max(Math.abs(vf) / 4, .3), 1) * Math.sign(vf || 1) * dt;
   st.x += st.vx * dt; st.z += st.vz * dt;
@@ -1570,7 +1600,9 @@ function dockStep(dt) {
   } else if (modes.name === 'sailing' && started) {
     // offer to tie up when drifting slowly near a dock spot
     let best = null, bd = 34; for (const s of docks.spots) { const dd = Math.hypot(st.x - s.moor[0], st.z - s.moor[1]); if (dd < bd) { bd = dd; best = s; } }
-    if (best && Math.hypot(st.vx, st.vz) < 5) contextButton.offer('dock', 'tie up · ' + best.name, () => startDock(best), 1); else contextButton.withdraw('dock');
+    const v = Math.hypot(st.vx, st.vz), can = v < .7 && !fishing.active && !bino.on && diveSide();
+    if (best && can) contextButton.offer('dock', 'tie up or dive', () => choose([{ label: 'tie up · ' + best.name, run: () => startDock(best) }, { label: 'cast a line', run: startBoatFishing }, { label: 'dive in', run: boatDive }]), 1);   // stopped near a mooring: all three
+    else if (best && v < 5) contextButton.offer('dock', 'tie up · ' + best.name, () => startDock(best), 1); else contextButton.withdraw('dock');
   }
 }
 function board(spot) {
@@ -1581,7 +1613,7 @@ function board(spot) {
     camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
   });
 }
-const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board,
+const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board, onLeap: () => startSwim(true), canLeap: () => !hands() && !footFishing(), toast,
   locked: () => footFishing(), onMoveWhileLocked: () => { if (['wait', 'cast'].includes(fishing.st.state)) fishing.stop(); } });
 
 modes.register('sailing', {
@@ -1589,7 +1621,7 @@ modes.register('sailing', {
   update: (dt, t) => { me.x = st.x; me.z = st.z; const sp = step(dt, t); camOverride(); return sp; },
 });
 const swim = createSwimming({ camera, avatar, docks, keys, tj, sound, contextButton, H, toast, breathOut: (p, n) => dv.breatheOut(p, n), BREATH: DIVE.breathSecs, ripple: (x, z, s2, r) => taps.push({ x, z, s: s2, r }),
-  getBoat: () => (st.moored || st.dock) ? { x: st.x, z: st.z, hd: st.hd } : null, onExit: swimExit, floorAt: (x, z, h) => garden.floorAt(x, z, h) });
+  getBoat: () => ({ x: st.x, z: st.z, hd: st.hd }), onAboard: climbAboard, onExit: swimExit, floorAt: (x, z, h) => garden.floorAt(x, z, h) });
 modes.register('swimming', {
   enter(from, o) { crew.visible = false; avatar.root.traverse(c => c.layers.enable(UNDER)); swim.enter(from, o); },   // seen through the water too
   exit() { swim.exit(); avatar.root.traverse(c => c.layers.disable(UNDER)); },

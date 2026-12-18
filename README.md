@@ -39,6 +39,11 @@ Chill lo-fi music is generated live: slow overlapping pads (Fmaj7, Em7, Dm9, Cma
 - Keyboard: W A S D or arrows, Shift to boost, drag the mouse to look, V to switch between chase and helm view
 - Helm view: drag low to turn the wheel, drag high to look, stop / slow / steady for throttle
 
+### Swim and dive
+- From the boat: wherever the lake is deep enough, tap **dive in** (or **fish or dive** when stopped) to jump over the side and straight under. Swim back to the hull and tap **climb aboard**, or swim ashore and the boat comes in to that mooring
+- From the jetty: push the joystick to its edge (or hold Shift) to run. Near the end, tap **dive in** for a running leap
+- Under water you swim where you look; a breath lasts about 38 seconds, then you drift up
+
 ## Play
 
 - Web: GitHub Pages (Settings → Pages → Source: **GitHub Actions**, once)

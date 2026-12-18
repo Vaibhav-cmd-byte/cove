@@ -67,6 +67,7 @@ jobs:
         with:
           tag_name: ios-v1.0.${{ github.run_number }}
           name: Cove iOS v1.0.${{ github.run_number }}
+          make_latest: false   # keep the Android release as "latest", so the public Cove.apk link never breaks
           body: |
             Unsigned iOS build of Cove.
             Install it with Sideloadly (Windows/Mac) using your Apple ID. With a free Apple ID it lasts 7 days, then re-install.

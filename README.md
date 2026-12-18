@@ -2,6 +2,8 @@
 
 A small, good-looking lake you drive a boat around. No rush, just water. Built with three.js, runs in the browser, on Android and on iPhone.
 
+**[▶ Play on itch.io](https://vaibhav-cmd-byte.itch.io/cove)** · **[⬇ Android APK](https://github.com/Vaibhav-cmd-byte/cove/releases/latest/download/Cove.apk)**
+
 **Features**
 - Realistic water: Gerstner waves, planar reflections, screen-space refraction, depth-based colour, caustics, shore foam, live ripple wake simulation
 - See-through sea-blue water: stones, weed, schools of fish with shadows and winding deep trenches below the boat, day and night
@@ -47,8 +49,9 @@ Chill lo-fi music is generated live: slow overlapping pads (Fmaj7, Em7, Dm9, Cma
 
 ## Play
 
-- Web: GitHub Pages (Settings → Pages → Source: **GitHub Actions**, once)
-- Android: download `Cove.apk` from the latest release and install it (allow installs from your browser), or open the web version in Chrome and tap **Install app**
+- **Play in your browser: [Cove: A Quiet Lake on itch.io](https://vaibhav-cmd-byte.itch.io/cove)** (phone, tablet or PC, nothing to install)
+- Web (self-hosted): GitHub Pages (Settings → Pages → Source: **GitHub Actions**, once)
+- Android: **[download Cove.apk](https://github.com/Vaibhav-cmd-byte/cove/releases/latest/download/Cove.apk)** (always the latest version) and install it (allow installs from your browser), or open the web version in Chrome and tap **Install app**
 - iPhone: Actions tab → **Build iOS IPA** → **Run workflow**. When it finishes, download `Cove.ipa` from the latest `ios-v…` release and install it with Sideloadly using your Apple ID (free ID = re-install every 7 days). Or just open the web version in Safari → Share → **Add to Home Screen**
 
 ## Build locally

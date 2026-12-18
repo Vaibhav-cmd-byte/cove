@@ -89,6 +89,10 @@ body.zen #helmui{opacity:0;pointer-events:none}
 <style>
 #ctx{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 76px);min-width:84px;min-height:84px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.1);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;z-index:5;animation:breathe 4.5s ease-in-out infinite}
 #ctx[hidden]{display:none}
+#breath{position:fixed;right:calc(max(16px,env(safe-area-inset-right)) + 30px);bottom:calc(max(18px,env(safe-area-inset-bottom)) + 172px);width:26px;height:26px;border-radius:50%;background:conic-gradient(rgba(255,255,255,.85) var(--b,100%),rgba(255,255,255,.12) 0);-webkit-mask:radial-gradient(circle,transparent 8px,#000 9px);mask:radial-gradient(circle,transparent 8px,#000 9px);z-index:5;pointer-events:none;transition:opacity .6s}
+#breath[hidden]{display:none}
+#breath.low{animation:breathe 1.6s ease-in-out infinite;background:conic-gradient(rgba(255,214,190,.9) var(--b,100%),rgba(255,255,255,.12) 0)}
+body.bino #breath,body.zen #breath{display:none}
 #ctx span{font:500 15px "Red Hat Text",sans-serif;letter-spacing:.04em}
 body.bino #ctx,body.zen #ctx{display:none}
 </style>

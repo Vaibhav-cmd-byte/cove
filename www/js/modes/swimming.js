@@ -1,6 +1,7 @@
 // Swimming at the surface. Jump in from the jetty (or wade in from a shore), then swim: a slow breaststroke with the
 // joystick part-way, freestyle crawl with it pushed all the way (or Shift), tread water when still, float on your back
 // from the round button. Climb out at the jetty ladder or swim back to a beach.
+// Dive from the surface where it's deep: swim where you look, a breath lasts about half a minute, then you drift up.
 // Cameras: behind you, at the waterline, first person, and slow cinematic shots when you leave the controls alone.
 import * as THREE from 'three';
 
@@ -16,28 +17,97 @@ const POSE = {
 const VIEWS = ['behind', 'waterline', 'first person'];
 
 export function createSwimming(ctx) {
-  const { camera, avatar, docks, keys, tj, sound, contextButton, H, ripple, toast, getBoat, onExit } = ctx;
+  const { camera, avatar, docks, keys, tj, sound, contextButton, H, ripple, toast, getBoat, onExit, breathOut = () => {}, BREATH = 38 } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2();
   let spot = null, hd = 0, camYaw = 0, camPitch = .12, mode = 'tread', pitch = 0, anchor = 1.42, depth = .02, floatOn = false;
+  let under = false, breath = 1, uwPitch = .25, vy = 0, bubT = 2, upNow = false, diveT = 0;
   let view = 0, idle = 0, jump = null, lastSp = 0, wakeT = 0, cine = { t: 0, shot: 0 }, warned = false;
   try { view = Math.max(0, VIEWS.indexOf(localStorage.getItem('cove.swimView'))); } catch (e) {}
   const qy = new THREE.Quaternion(), qx = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
   const _a = new THREE.Vector3(), _c = new THREE.Vector3(), _l = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = 'view: ' + VIEWS[view]; };
   const deepEnough = (x, z) => H(x, z) < -.45;
+  // a small ring that empties as you hold your breath; it lives right next to the round button, only while you're under
+  let ring = document.getElementById('breath');
+  if (!ring) { ring = document.createElement('div'); ring.id = 'breath'; ring.hidden = true; document.body.appendChild(ring); }
+  const showRing = () => { ring.hidden = !under; ring.style.setProperty('--b', (breath * 100).toFixed(1) + '%'); ring.classList.toggle('low', breath < .25); };
+  function dive() {
+    if (under) return; under = true; vy = -.6; diveT = 0; breath = 1; floatOn = false; uwPitch = .45; idle = 0;
+    ripple(pos.x, pos.z, .45, 2); sound.splash && sound.splash(.35); for (const id of ['float', 'dive']) contextButton.withdraw(id);
+  }
+  function surface() {
+    under = false; upNow = false; vy = 0; pos.y = 0; ripple(pos.x, pos.z, .5, 2.2); sound.splash && sound.splash(.3); sound.gasp && sound.gasp();
+    contextButton.withdraw('up'); camPitch = .12; idle = 0; showRing();
+  }
 
   function placeBody(t) {
     const bob = Math.sin(t * 1.3) * .025 + (mode === 'breast' ? Math.sin(avatar.swimPhase * Math.PI * 2 - .8) * .04 : 0);
     qy.setFromAxisAngle(Y, hd); qx.setFromAxisAngle(X, pitch);
     avatar.root.quaternion.copy(qy).multiply(qx);
     _a.set(0, anchor, 0).applyQuaternion(avatar.root.quaternion);
-    avatar.root.position.set(pos.x - _a.x, depth + bob - _a.y, pos.z - _a.z);
+    avatar.root.position.set(pos.x - _a.x, (under ? pos.y + Math.sin(t * .8) * .03 : depth + bob) - _a.y, pos.z - _a.z);
+  }
+
+  // ---- under the surface ----
+  function underStep(dt, t, ix, iz, mag, fast) {
+    diveT += dt; breath = Math.max(0, breath - dt / BREATH); showRing();
+    if (breath < .3 || pos.y > -1.2) contextButton.offer('up', 'go up', () => { upNow = true; }, 4); else contextButton.withdraw('up');
+    // swim where you look: forward follows the camera, up and down included
+    const cp = Math.cos(uwPitch), sp = Math.sin(uwPitch);
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+    const vmax = fast ? 1.25 : .8, k = Math.min(1, mag * 1.2) * vmax * (.85 + .15 * Math.sin(avatar.swimPhase * Math.PI * 2));
+    let tx = (fx * cp * iz + rx * ix) * k, tz = (fz * cp * iz + rz * ix) * k, ty = -sp * iz * k;
+    const drift = upNow || breath <= 0 ? .9 : breath < .12 ? .35 : 0;   // out of air: you rise on your own
+    if (drift) { ty = Math.max(ty, drift); if (upNow) { tx *= .5; tz *= .5; } }
+    if (diveT < .9) ty = Math.min(ty, -.9 + diveT);                      // the first push down
+    const acc = 1 - Math.exp(-dt * (mag > .08 ? 2.2 : .9));
+    vel.x += (tx - vel.x) * acc; vel.y += (tz - vel.y) * acc; vy += (ty + (mag < .08 && !drift ? .04 : 0) - vy) * acc;   // a little buoyancy when still
+    let nx = pos.x + vel.x * dt, nz = pos.z + vel.y * dt, ny = pos.y + vy * dt;
+    const b = getBoat(); if (b && ny > -2.2) { const ca = Math.cos(b.hd), sa = Math.sin(b.hd), lx = (nx - b.x) * ca - (nz - b.z) * sa, lz = (nx - b.x) * sa + (nz - b.z) * ca;
+      if (Math.abs(lx) < 1.7 && Math.abs(lz) < 5.9) { if (ny > -1.1) ny = Math.min(ny, -1.1); } }   // you can swim under the hull
+    if (deepEnough(nx, nz)) { pos.x = nx; pos.z = nz; } else vel.multiplyScalar(.3);
+    const floor = H(pos.x, pos.z) + .55; ny = Math.max(ny, floor); if (ny <= floor) vy = Math.max(vy, 0);
+    pos.y = Math.min(ny, -.25);
+    if (pos.y >= -.26 && (vy > .05 || breath <= 0) && diveT > 1.2) { surface(); return; }
+    const A = spot.area, far = Math.hypot(pos.x - A.x, pos.z - A.z) - (A.r + 70);
+    if (far > 0) { pos.x -= (pos.x - A.x) / (A.r + 70 + far) * far * dt; pos.z -= (pos.z - A.z) / (A.r + 70 + far) * far * dt; }
+    // body: glide, head toward where you're going
+    const h = Math.hypot(vel.x, vel.y), spd = Math.hypot(h, vy);
+    if (h > .12) hd += angTo(hd, Math.atan2(vel.x, vel.y)) * Math.min(1, dt * 2.4);
+    const want = Math.PI / 2 + Math.atan2(-vy, Math.max(h, .25)) * (spd > .15 ? 1 : .3);
+    pitch = lerp(pitch, want, 1 - Math.exp(-dt * 2.5)); anchor = 1.2;
+    avatar.setSwim('glide', spd / 1.25); placeBody(t); avatar.update(dt, t, 0);
+    // breath out now and then: a few bubbles
+    bubT -= dt; if (bubT < 0) { bubT = 2.2 + Math.random() * 2.5 + (1 - breath) * -1; breathOut(avatar.head.getWorldPosition(_c), 4 + Math.floor(Math.random() * 5)); sound.bubbles && sound.bubbles(.6); }
+    // camera: behind and a little above, lagging softly; first person at the eyes. Never pokes out of the water.
+    const head = avatar.head.getWorldPosition(_l);
+    if (mag > .08 && idle < .5) camYaw += angTo(camYaw, hd) * Math.min(1, dt * .7);
+    if (idle > 9) {
+      cine.t += dt; if (cine.t > 8) { cine.t = 0; cine.shot = (cine.shot + 1) % 3; }
+      const a = t * .06 + cine.shot * 2.1, s = cine.shot;
+      if (s === 0) camT.set(pos.x + Math.sin(a) * 4.5, pos.y + .6, pos.z + Math.cos(a) * 4.5);      // slow orbit around you
+      else if (s === 1) camT.set(pos.x + .3, Math.max(floor + .25, pos.y - 2.4), pos.z + .2);       // from below, the bright surface behind you
+      else camT.set(pos.x + Math.sin(hd) * 4, pos.y + .2, pos.z + Math.cos(hd) * 4);                // in front, you swimming toward it
+      camT.y = Math.min(camT.y, -.3); camera.position.lerp(camT, 1 - Math.exp(-dt * .9)); camL.lerp(head, 1 - Math.exp(-dt * 1.5)); camera.lookAt(camL);
+      avatar.head.visible = true;
+    } else if (view === 2) {
+      avatar.head.visible = false; camYaw += angTo(camYaw, hd) * Math.min(1, dt * (mag > .08 ? 1.5 : 0));
+      camera.position.copy(head); camera.position.y = Math.min(camera.position.y, -.2);
+      eu.set(-uwPitch, camYaw + Math.PI, Math.sin(t * .7) * .02); camera.quaternion.setFromEuler(eu);
+    } else {
+      avatar.head.visible = true;
+      const d = view === 1 ? 2.6 : 3.6;
+      camT.set(head.x - fx * cp * d, head.y + sp * d + .35, head.z - fz * cp * d);
+      camT.y = Math.max(Math.min(camT.y, -.3), H(camT.x, camT.z) + .3);
+      camera.position.lerp(camT, 1 - Math.exp(-dt * 3)); camL.lerp(_c.set(head.x + fx * cp, head.y - sp, head.z + fz * cp), 1 - Math.exp(-dt * 5)); camera.lookAt(camL);
+    }
   }
 
   return {
+    get under() { return under; }, get breath() { return breath; }, get speed() { return vel.length(); }, dive,
     get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; },
     enter(from, o) {
-      spot = o.spot; hd = o.hd ?? 0; camYaw = hd; vel.set(0, 0); floatOn = false; mode = 'tread'; idle = 0; warned = false;
+      spot = o.spot; hd = o.hd ?? 0; camYaw = hd; vel.set(0, 0); under = false; breath = 1; showRing(); floatOn = false; mode = 'tread'; idle = 0; warned = false;
       avatar.root.visible = true; avatar.setOutfit('swim'); avatar.head.visible = true;
       document.body.classList.add('walk', 'swim'); btn();
       camera.fov = 62; camera.near = .1; camera.updateProjectionMatrix();
@@ -48,11 +118,11 @@ export function createSwimming(ctx) {
       camT.set(pos.x - Math.sin(camYaw) * 5, 1.6, pos.z - Math.cos(camYaw) * 5); camera.position.copy(camT); camL.copy(pos);
     },
     exit() {
-      avatar.setSwim(null); avatar.root.quaternion.identity(); for (const id of ['float', 'climb']) contextButton.withdraw(id);
+      avatar.setSwim(null); avatar.root.quaternion.identity(); for (const id of ['float', 'climb', 'dive', 'up']) contextButton.withdraw(id); under = false; showRing();
       document.body.classList.remove('swim'); camera.near = .3; camera.updateProjectionMatrix();
     },
     toggleView() { view = (view + 1) % VIEWS.length; try { localStorage.setItem('cove.swimView', VIEWS[view]); } catch (e) {} btn(); idle = 0; },
-    lookBy(dx, dy) { camYaw -= dx * .006; camPitch = Math.max(-.05, Math.min(.9, camPitch + dy * .004)); idle = 0; },
+    lookBy(dx, dy) { camYaw -= dx * .006; if (under) uwPitch = Math.max(-1.25, Math.min(1.3, uwPitch + dy * .004)); else camPitch = Math.max(-.05, Math.min(.9, camPitch + dy * .004)); idle = 0; },
     update(dt, t) {
       // ---- the dive in ----
       if (jump) {
@@ -70,6 +140,7 @@ export function createSwimming(ctx) {
       const ix = Math.max(-1, Math.min(1, kx + tj.x)), iz = Math.max(-1, Math.min(1, kz + tj.y)), mag = Math.min(1, Math.hypot(ix, iz));
       if (mag > .08) { idle = 0; if (floatOn) floatOn = false; } else idle += dt;
       const fast = Math.hypot(tj.x, tj.y) > .92 || keys.ShiftLeft || keys.ShiftRight;   // joystick pushed to the edge, or Shift
+      if (under) { underStep(dt, t, ix, iz, mag, fast); return; }
       const want = floatOn ? 'float' : mag > .08 ? (fast ? 'crawl' : 'breast') : 'tread';
       if (want !== mode) { mode = want; }
       const P = POSE[mode], kk = 1 - Math.exp(-dt * 2.2);
@@ -111,6 +182,7 @@ export function createSwimming(ctx) {
       const j = spot.jetty; let ladder = false;
       if (j) { const ex = j.cx - Math.sin(j.ang) * j.half, ez = j.cz - Math.cos(j.ang) * j.half; ladder = Math.hypot(pos.x - ex, pos.z - ez) < 2.6; }
       if (ladder) contextButton.offer('climb', 'climb out', () => onExit(spot, spot.land[0], spot.land[1], spot.hd, true), 4); else contextButton.withdraw('climb');
+      if (!floatOn && !ladder && spd >= .15 && H(pos.x, pos.z) < -1.6) contextButton.offer('dive', 'dive', dive, 3); else contextButton.withdraw('dive');   // a duck dive while you're swimming; still, you get to float
       if (spd < .15 && !ladder) contextButton.offer('float', floatOn ? 'turn over' : 'float on your back', () => { floatOn = !floatOn; idle = 0; }, 2); else if (!floatOn) contextButton.withdraw('float');
       // ---- camera ----
       const head = avatar.head.getWorldPosition(_l);

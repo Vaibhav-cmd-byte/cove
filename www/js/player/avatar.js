@@ -31,7 +31,7 @@ export function createAvatar() {
     m.onBeforeCompile = sh => {
       sh.vertexShader = 'varying float vWy;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWy=(modelMatrix*vec4(transformed,1.)).y;');
       sh.fragmentShader = 'varying float vWy;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        {float uk=smoothstep(0.,1.1,-vWy);diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.76,.88),uk)*(1.-.22*uk);
+        {float uk=smoothstep(0.,1.1,-vWy)*(cameraPosition.y<0.?.3:1.);   // seen from under water, the water itself does the tintingdiffuseColor.rgb*=mix(vec3(1.),vec3(.40,.76,.88),uk)*(1.-.22*uk);
          totalEmissiveRadiance+=vec3(.9,.97,1.)*exp(-pow(vWy/.03,2.))*.16;}`);
     };
     return m;

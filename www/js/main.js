@@ -19,6 +19,7 @@ import { createDocks } from './activities/dock.js';
 import { createHomeCamp } from './activities/home-camp.js';
 import { createSitting } from './modes/sitting.js';
 import { createSwimming } from './modes/swimming.js';
+import { createDivingView, CFG as DIVE } from './world/diving-view.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
@@ -88,7 +89,7 @@ const skyMat = new THREE.ShaderMaterial({
   c+=uNight*vec3(.25,.3,.45)*pow(mu,180.)*1.5;
   gl_FragColor=vec4(c,1.);}`
 });
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), skyMat));
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), skyMat); scene.add(skyMesh);
 const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat));
 const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, builtMood = null;
 const sunL = new THREE.DirectionalLight(SUNC, 2.3); scene.add(sunL, sunL.target);
@@ -912,7 +913,7 @@ const wMat = new THREE.ShaderMaterial({
   uniforms: {
     uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRefrZ: { value: refrRT.depthTexture }, uNF: { value: new THREE.Vector2(.3, 6000) }, uNight: nightU, uRefrT: { value: new THREE.Vector2() }, uRes: { value: resU },
     uMVP: { value: mirrorVP }, uWaves: { value: WAVES }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uFog: { value: HOR }, uZen: { value: ZEN },
-    uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uFireL: fireLU, uLanL: lanLU, uReflOn: { value: 1 }, uDetail: { value: 7 }
+    uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uFireL: fireLU, uLanL: lanLU, uReflOn: { value: 1 }, uDetail: { value: 7 }, uUnder: { value: 0 }, uUWCol: { value: new THREE.Color() }
   },
   vertexShader: `uniform float uTime;uniform sampler2D uDepth,uSim;uniform vec4 uWaves[4];
   varying vec3 vW;varying float vD,vH,vFade;
@@ -921,7 +922,7 @@ const wMat = new THREE.ShaderMaterial({
   vec3 o=vec3(0.);for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,w.xz)-c*uTime);o.y+=v.z*fade*sin(f);o.xz+=.6*v.z*fade*v.xy*cos(f);}
   vec2 su=w.xz/${SS.toFixed(1)}+.5;if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.)o.y+=texture2D(uSim,su).r;
   w+=o;vW=w;vD=d;vH=o.y;vFade=fade;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader: `uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform highp sampler2D uRefrZ;uniform float uNight;uniform vec2 uRes,uNF,uRefrT;uniform mat4 uMVP;uniform vec4 uWaves[4];
+  fragmentShader: `uniform vec3 uUWCol;uniform float uUnder;uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform highp sampler2D uRefrZ;uniform float uNight;uniform vec2 uRes,uNF,uRefrT;uniform mat4 uMVP;uniform vec4 uWaves[4];
   uniform vec3 uSun,uSunCol,uFog,uZen;uniform vec4 uBoat;
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
   float eyeZ(vec2 u){return uNF.x*uNF.y/(uNF.y-(uNF.y-uNF.x)*texture2D(uRefrZ,u).r);}
@@ -943,6 +944,17 @@ const wMat = new THREE.ShaderMaterial({
     float tt=fract(uTime*.85+h*17.);float r=tt*.8;vec2 dv=rp-ctr;float dl=length(dv);gr+=dv/(dl+.001)*exp(-pow((dl-r)*12.,2.))*(1.-tt)*cos((dl-r)*30.);}
    g+=gr*uRain*.5*(1.-dist/90.);}
   vec3 N=normalize(vec3(-g.x,1.,-g.y));
+  if(uUnder>.5){   // the surface seen from below: a bright round window of sky straight up (Snell's window), a mirror of the deep outside it
+   vec3 Nd=-N;float ci=max(dot(Nd,V),0.);float sinI=sqrt(1.-ci*ci);
+   float win=smoothstep(.77,.73,sinI);   // the edge of the window, about 49 degrees from straight up
+   vec3 T=refract(-V,-Nd,.75);vec3 skyT=mix(uFog,uZen,pow(clamp(T.y,0.,1.),.45))*1.15;
+   float sunS=max(dot(T,uSun),0.);skyT+=uSunCol*(pow(sunS,120.)*6.+pow(sunS,8.)*.35)*(1.-uNight*.85);
+   vec3 inside=skyT*(.55+.45*ci)*(1.-uBio*.3);
+   vec3 outside=uUWCol*(.7+.6*clamp(length(g)*2.,0.,1.));   // total internal reflection: the dim water below, rippling
+   vec3 c=mix(outside,inside,win);c+=uUWCol*.25*smoothstep(.70,.74,sinI)*smoothstep(.79,.74,sinI);   // a soft rim at the window's edge
+   if(uBio>.01)c+=vec3(.12,.85,1.)*foamW*uBio*1.5;
+   c=mix(c,uUWCol,1.-exp(-dist*.05));
+   gl_FragColor=vec4(c,1.);return;}
   float cosT=max(dot(N,V),0.);float fres=.02+.98*pow(1.-cosT,5.);
   vec3 R=reflect(-V,N);
   vec3 skyR=mix(uFog,uZen,pow(clamp(R.y,0.,1.),.5));
@@ -1094,14 +1106,20 @@ const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float
 const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
 const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ map: dotTex, color: 0xeef6f5, size: .22, transparent: true, opacity: .75, depthWrite: false }));
 spray.frustumCulled = false; scene.add(spray); let spI = 0;
+const dv = createDivingView({ scene, camera, dotTex, timeU, sunDir: SUN, sunCol: SUNC });
+let uwWas = false; window.__dv = dv; window.__S = () => S; window.__apply = () => apply();
 
 // ================= post processing =================
 const gradeShader = {
-  uniforms: { tDiffuse: { value: null }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1.06 }, uTime: timeU, uGrain: { value: .02 } },
+  uniforms: { tDiffuse: { value: null }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1.06 }, uTime: timeU, uGrain: { value: .02 }, uUW: { value: 0 }, uUWCol: { value: new THREE.Color() }, uUWDeep: { value: 0 }, uBreath: { value: 1 } },
   vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader: `uniform sampler2D tDiffuse;uniform vec3 uLift,uGain;uniform float uSat,uTime,uGrain;varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform vec3 uLift,uGain,uUWCol;uniform float uSat,uTime,uGrain,uUW,uUWDeep,uBreath;varying vec2 vUv;
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-  void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;
+  void main(){vec2 uv=vUv;
+  if(uUW>0.)uv+=uUW*vec2(sin(uv.y*22.+uTime*1.3),cos(uv.x*17.+uTime*1.1))*.0016;   // the soft swim of light under water
+  vec3 c=texture2D(tDiffuse,uv).rgb;
+  if(uUW>0.){float l0=dot(c,vec3(.3,.55,.15));c=mix(c,c*vec3(.62,.93,1.02)+uUWCol*.08,uUW);c*=1.-uUW*uUWDeep*.5;
+   float r=length((uv-.5)*vec2(1.3,1.));c*=1.-uUW*smoothstep(.35,1.,r)*(.35+(1.-uBreath)*.55);}
   c=c*uGain+uLift*(1.-c);float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,uSat);c=(c-.5)*1.04+.5;
   c*=mix(1.,.8,smoothstep(.5,1.2,length((vUv-.5)*vec2(1.3,1.))*1.4));
   c+=(h(vUv*vec2(1731.,977.)+fract(uTime*7.3))-.5)*uGrain*(1.-l*.6);
@@ -1549,7 +1567,7 @@ modes.register('sailing', {
   enter() { crew.visible = true; apply(); },
   update: (dt, t) => { me.x = st.x; me.z = st.z; const sp = step(dt, t); camOverride(); return sp; },
 });
-const swim = createSwimming({ camera, avatar, docks, keys, tj, sound, contextButton, H, toast, ripple: (x, z, s2, r) => taps.push({ x, z, s: s2, r }),
+const swim = createSwimming({ camera, avatar, docks, keys, tj, sound, contextButton, H, toast, breathOut: (p, n) => dv.breatheOut(p, n), BREATH: DIVE.breathSecs, ripple: (x, z, s2, r) => taps.push({ x, z, s: s2, r }),
   getBoat: () => (st.moored || st.dock) ? { x: st.x, z: st.z, hd: st.hd } : null, onExit: swimExit });
 modes.register('swimming', {
   enter(from, o) { crew.visible = false; avatar.root.traverse(c => c.layers.enable(UNDER)); swim.enter(from, o); },   // seen through the water too
@@ -1614,11 +1632,22 @@ function frame() {
   wMat.uniforms.uSim.value = simA.texture;
   // the mirror image is redrawn every frame so the lake never flickers; only the slow-moving shadows rest every other frame (not on ultra)
   const every = S.preset === 'ultra' || frameN < 4, mirrorNow = true, shadowNow = every || frameN % 2 === 1; frameN++;
-  renderer.shadowMap.needsUpdate = shadowNow && !!S.refl;
+  // ---- eyes under the surface? then the lake becomes the sky: water haze, no mirror, no looking-down pass ----
+  const uw = camera.position.y < -.05;
+  dv.update(dt, t, { under: uw, mood: S.mood, night: curP ? curP.night : 0, depth: -camera.position.y, tier: S.preset, fog: scene.fog });
+  if (uw !== uwWas) {
+    uwWas = uw; wMat.side = uw ? THREE.BackSide : THREE.FrontSide; wMat.uniforms.uUnder.value = uw ? 1 : 0; skyMesh.visible = !uw;
+    scene.background = uw ? dv.color : null; sound.setUnder && sound.setUnder(uw, DIVE.muffle);
+    if (uw) { camera.layers.disable(ABOVE); camera.layers.enable(UNDER); } else { camera.layers.enable(ABOVE); camera.layers.disable(UNDER); if (!S.refr) camera.layers.enable(UNDER); }
+  }
+  if (uw) { camera.layers.disable(ABOVE); camera.layers.enable(UNDER); }   // only what lives below the surface
+  wMat.uniforms.uUWCol.value.copy(dv.color);
+  if (gradePass) { const gu = gradePass.uniforms; gu.uUW.value += ((uw ? 1 : 0) - gu.uUW.value) * Math.min(1, dt * 6); gu.uUWCol.value.copy(dv.color); gu.uUWDeep.value = Math.min(1, Math.max(0, -camera.position.y / 14)); gu.uBreath.value = swim.under ? swim.breath : 1; }
+  renderer.shadowMap.needsUpdate = shadowNow && !!S.refl && !uw;
   water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
   // little camp things are too small to see mirrored from far away
   for (const o of farProps) o.userData.was = o.visible, o.visible = o.visible && o.getWorldPosition(v3).distanceTo(camera.position) < 80;
-  if (S.refl && mirrorNow) {
+  if (S.refl && mirrorNow && !uw) {
     mirrorCam.fov = camera.fov; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
     mirrorCam.lookAt(camera.position.x + v3.x, -(camera.position.y + v3.y), camera.position.z + v3.z); mirrorCam.updateMatrixWorld();
@@ -1627,18 +1656,18 @@ function frame() {
   }
   for (const o of farProps) o.visible = o.userData.was;
   // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
-  if (S.refr) {
+  if (S.refr && !uw) {
     const fd = scene.fog.density; scene.fog.density = 0; wMat.uniforms.uNF.value.set(camera.near, camera.far);   // no air haze under water
     camera.layers.disable(ABOVE); camera.layers.enable(UNDER); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); camera.layers.disable(UNDER); scene.fog.density = fd;
   }
-  if (shadowNow && !(mirrorNow && S.refl)) renderer.shadowMap.needsUpdate = true;
+  if (shadowNow && !(mirrorNow && S.refl) && !uw) renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(null); water.visible = true; spray.visible = true; brew.fpMug.visible = fpV;
   if (raysPass) {
     _sp.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
     const vis = _sp.z < 1 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6 ? 1 : 0;
     raysPass.uniforms.uSunUv.value.set(_sp.x * .5 + .5, _sp.y * .5 + .5);
     raysPass.uniforms.uAmt.value = vis * (S.bloom && (S.preset === 'high' || S.preset === 'ultra') ? 1 : 0) * (.25 + mistU.value * 1.1 + rainU.value * .3) * (1 - (curP ? curP.night : 0) * .7);
-    raysPass.enabled = raysPass.uniforms.uAmt.value > .01;
+    raysPass.enabled = raysPass.uniforms.uAmt.value > .01 && !uw;
   }
   composer.render();
   if (S.autohide && started && performance.now() - lastInput > 6000 && $('panel').hidden) document.body.classList.add('idle');

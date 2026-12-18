@@ -11,7 +11,9 @@ export class Sound {
     comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 2.5; comp.attack.value = .03; comp.release.value = .4;
     const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = .5;
     const air = C.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 4500; air.gain.value = -6;
-    this.master = C.createGain(); this.master.gain.value = 0; this.master.connect(hp).connect(air).connect(comp).connect(C.destination);
+    this.master = C.createGain(); this.master.gain.value = 0;
+    this.muf = C.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = 20000; this.muf.Q.value = .6;   // under water everything goes muffled
+    this.master.connect(this.muf).connect(hp).connect(air).connect(comp).connect(C.destination);
     this.eng = C.createGain(); this.nat = C.createGain();
     this.eng.connect(this.master); this.nat.connect(this.master);
     // chill music bus: soft pads + sparse plucks through a warm echo
@@ -170,6 +172,19 @@ export class Sound {
     }
   }
 
+  // under water: muffle the world, a low hum of the lake, and the sounds of breath
+  setUnder(on, hz = 520) {
+    if (!this.ctx || this.underOn === on) return; this.underOn = on; const C = this.ctx, t = C.currentTime;
+    this.muf.frequency.cancelScheduledValues(t); this.muf.frequency.setTargetAtTime(on ? hz : 20000, t, on ? .06 : .25);
+    if (!this.hum) {
+      const src = C.createBufferSource(); src.buffer = this.white; src.loop = true;
+      const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160; lp.Q.value = 2;
+      this.hum = C.createGain(); this.hum.gain.value = 0; src.connect(lp).connect(this.hum).connect(this.muf); src.start();
+    }
+    this.hum.gain.setTargetAtTime(on ? .09 : 0, t, .3);
+  }
+  bubbles(k = 1) { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; for (let i = 0; i < 5; i++) this.tone(260 + Math.random() * 300, 700 + Math.random() * 500, t + i * .07 + Math.random() * .05, .05, .02 * k, Math.random() * .4 - .2, 2000); } }
+  gasp() { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 1300, .9, .55, .03, 0); this.burst('bandpass', 700, .7, .9, .012, 0, .55); } }
   splash(k = 1) { if (this.ctx && this.ctx.state === 'running') { this.burst('bandpass', 700 + Math.random() * 500, 1, .35 * k + .1, .03 * k, Math.random() * 1.2 - .6); this.burst('bandpass', 2200, 1.5, .12, .01 * k, 0, .02); } }
   chime() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(784, 790, t, .9, .025, 0, 4000); this.tone(1175, 1180, t + .12, 1.1, .02, 0, 4000); } }
   plop() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(420, 900, t, .12, .03, 0, 3000); this.burst('bandpass', 1400, 1.2, .2, .012, 0, .01); } }

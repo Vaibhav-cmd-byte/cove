@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export function createWalking(ctx) {
   const { scene, camera, avatar, docks, keys, tj, sound, contextButton, onBoard } = ctx;
   const pos = new THREE.Vector3(), vel = new THREE.Vector2(), look = new THREE.Vector3(), camT = new THREE.Vector3(), camL = new THREE.Vector3();
-  let faceTo = null, faceT = 0, spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0;
+  let faceTo = null, faceT = 0, spot = null, hd = 0, camYaw = 0, camPitch = .18, fpPitch = -.05, lastStep = 0, surf = 'sand', lookIdle = 0, bob = 0, still = 0, cineT = 0, cineShot = 0;
   let fp = false; try { fp = localStorage.getItem('cove.walkView') === 'fp'; } catch (e) {}
   const eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const btn = () => { const b = document.getElementById('view'); if (b) b.textContent = fp ? 'shoulder view' : 'first person'; };
@@ -40,6 +40,7 @@ export function createWalking(ctx) {
       if (ctx.locked && ctx.locked()) { if (Math.hypot(ix, iz) > .5) ctx.onMoveWhileLocked && ctx.onMoveWhileLocked(); ix = iz = 0; }
       if (faceTo != null) { hd += angTo(hd, faceTo) * Math.min(1, dt * 5); if (fp && faceT > 0) camYaw += angTo(camYaw, faceTo) * Math.min(1, dt * 3); faceT -= dt; }
       const mag = Math.min(1, Math.hypot(ix, iz));
+      still = mag > .08 || lookIdle < .1 ? 0 : still + dt;   // how long you've left the controls alone
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
       const wx = fx * iz + rx * ix, wz = fz * iz + rz * ix, wl = Math.hypot(wx, wz) || 1;
       const max = keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4;
@@ -63,13 +64,25 @@ export function createWalking(ctx) {
       lastStep = stepPh;
       // camera: over the shoulder, eases behind you as you walk
       lookIdle += dt;
-      if (fp) {
+      if (still > 14 && !(ctx.locked && ctx.locked())) {
+        // cinematic: slow shots around you, changing every ten seconds or so; touch anything to come back
+        cineT += dt; if (cineT > 10) { cineT = 0; cineShot = (cineShot + 1) % 3; }
+        const a = t * .04 + cineShot * 2.1;
+        if (cineShot === 0) camT.set(pos.x + Math.sin(a) * 6.5, pos.y + 2.2, pos.z + Math.cos(a) * 6.5);                      // slow orbit
+        else if (cineShot === 1) camT.set(pos.x + Math.sin(hd) * 2.6, pos.y + .45, pos.z + Math.cos(hd) * 2.6);              // low, in front of you
+        else camT.set(pos.x + Math.sin(hd + 2.4) * 11, pos.y + 4.5, pos.z + Math.cos(hd + 2.4) * 11);                         // wide and high
+        const floor = ctx.H(camT.x, camT.z) + .4; if (camT.y < floor) camT.y = floor;
+        avatar.head.visible = true;
+        camera.position.lerp(camT, 1 - Math.exp(-dt * .8)); look.set(pos.x, pos.y + (cineShot === 1 ? 1.5 : 1.1), pos.z); camL.lerp(look, 1 - Math.exp(-dt * 2)); camera.lookAt(camL);
+      } else if (fp) {
+        avatar.head.visible = false;
         // eyes at head height, a soft bob in step with your feet, a little sway when standing
         const w = Math.min(speed / 1.4, 1); bob += ((Math.abs(stepPh) * .045 - .02) * w - bob) * Math.min(1, dt * 12);
         const sway = Math.sin(t * 1.5) * .004 * (1 - w);
         camera.position.set(pos.x + Math.sin(hd) * .14, pos.y + 1.63 + bob + sway, pos.z + Math.cos(hd) * .14);
         eu.set(fpPitch + Math.sin(t * .7) * .003, camYaw + Math.PI, Math.sin(stepPh * .5) * .006 * w); camera.quaternion.setFromEuler(eu);
       } else {
+      avatar.head.visible = true;
       if (speed > .3 && lookIdle > 1.2) camYaw += angTo(camYaw, hd) * Math.min(1, dt * 1.2);
       const dist = 4.3, cy = pos.y + 1.35 + Math.sin(camPitch) * dist;
       camT.set(pos.x - Math.sin(camYaw) * Math.cos(camPitch) * dist + Math.cos(camYaw) * .45, cy, pos.z - Math.cos(camYaw) * Math.cos(camPitch) * dist - Math.sin(camYaw) * .45);

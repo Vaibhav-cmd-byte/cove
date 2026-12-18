@@ -18,6 +18,7 @@ import { createWalking } from './modes/walking.js';
 import { createDocks } from './activities/dock.js';
 import { createHomeCamp } from './activities/home-camp.js';
 import { createSitting } from './modes/sitting.js';
+import { createSwimming } from './modes/swimming.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
@@ -439,6 +440,23 @@ function landed(c, kg, keep) {
   if (keep) { cooking.addToBasket(c, kg); toast(cooking.basket.length > 1 ? 'into the basket. ' + cooking.basket.length + ' fish now' : 'into the basket. cook it over the fire at home camp'); }
 }
 const cooking = createCooking({ scene, camp: homeCamp, avatar, snd: () => sound, toast, fireK: () => campfire.st.k, handsFree: () => !hands(), onMoment: moment });
+// ---- swimming: your clothes and hat wait folded where you went in ----
+const pile = new THREE.Group(); pile.visible = false; scene.add(pile);
+{ const sh = new THREE.Mesh(new THREE.BoxGeometry(.34, .06, .26), new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: .9 })); sh.position.y = .05; pile.add(sh);
+  const tr = new THREE.Mesh(new THREE.BoxGeometry(.32, .05, .24), new THREE.MeshStandardMaterial({ color: 0x46505e, roughness: .9 })); tr.position.y = .0; tr.rotation.y = .2; pile.add(tr);
+  const hb = new THREE.Mesh(new THREE.CylinderGeometry(.3, .32, .02, 22), new THREE.MeshStandardMaterial({ color: 0xd8b46a, roughness: .85 })); hb.position.y = .1; pile.add(hb);
+  const hc = new THREE.Mesh(new THREE.CylinderGeometry(.12, .14, .13, 18), hb.material); hc.position.y = .17; pile.add(hc);
+  pile.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); }
+function startSwim() {
+  const p = walk.pos, sp = walk.spot, a = nearWater.dir, g = docks.groundAt(sp, p.x, p.z);
+  if (avatar.outfit === 'land') { pile.position.set(p.x - Math.sin(a) * .5, (g ? g.y : p.y) + .03, p.z - Math.cos(a) * .5); pile.rotation.y = a; pile.userData.spot = sp; pile.visible = true; }
+  if (g && g.surf === 'wood') { let L = 4.5; while (L < 8 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.6) L += .5; modes.set('swimming', { spot: sp, jump: true, x: p.x, y: g.y, z: p.z, hd: a, dist: L }); return; }
+  let L = 1.5; while (L < 12 && H(p.x + Math.sin(a) * L, p.z + Math.cos(a) * L) > -.7) L += .5;
+  fadeSoft(() => modes.set('swimming', { spot: sp, x: p.x + Math.sin(a) * L, z: p.z + Math.cos(a) * L, hd: a }));
+}
+function swimExit(spot, x, z, hd, ladder) {
+  fadeSoft(() => { modes.set('walking', { spot, at: [x, z], hd }); avatar.setWet(1); if (pile.visible) toast(ladder ? 'out of the water. your clothes are where you left them' : 'dripping. your clothes are where you went in', 5000); });
+}
 // ---- sleep: the tent at night ----
 const tentFront = (() => { const [tx, , tz] = homeCamp.tent, [fx, , fz] = homeCamp.fire, d = Math.hypot(fx - tx, fz - tz); return [tx + (fx - tx) / d * 1.9, tz + (fz - tz) / d * 1.9]; })();
 let days = store.get('days', 1);
@@ -486,7 +504,11 @@ homeSpot.acts = [
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
 // things you can do at any shore you've tied up at
 const commonActs = [
-  { id: 'fish', pri: 2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'fish here', on: () => nearWater.ok && nearWater.dir != null && !hands(), run: () => startFootFishing() },
+  // at the water's edge: fish, or go for a swim
+  { id: 'water', pri: 2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'fish or swim', on: () => nearWater.ok && nearWater.dir != null && !hands(),
+    run: () => choose([{ label: 'fish here', run: () => startFootFishing() }, { label: 'go for a swim', run: () => startSwim() }]) },
+  { id: 'dress', pri: 3.5, get x() { return pile.position.x; }, get z() { return pile.position.z; }, r: 1.8, label: 'get dressed', on: () => avatar.outfit === 'swim' && pile.visible && walk.spot === pile.userData.spot && !hands(),
+    run: () => fadeSoft(() => { avatar.setOutfit('land'); pile.visible = false; }) },
   { id: 'sip', pri: 1, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'sip', on: () => brew.st.mug === 'hand' && brew.st.sips > 0, run: () => brew.sip() },
   { id: 'eat', pri: 1.2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'eat', on: () => cooking.st.plate && cooking.st.bites > 0, run: () => cooking.eat() },
 ];
@@ -773,6 +795,7 @@ function worldStep(dt, t) {
   } else contextButton.withdraw('bfish');
   cooking.update(dt, t, camera.position);
   invitations(dt);
+  if (modes.name !== 'swimming' && avatar.wet > 0) avatar.setWet(Math.max(0, avatar.wet - dt / 90));   // drying off in the air
   brew.update(dt, t, hk, camera, (modes.name === 'walking' && walk.fp) || (modes.name === 'sitting' && sit.fp));
   if (camp.visible) {
     const nightK = curP ? curP.night : 0, glowK = .35 + nightK * 1.4;
@@ -1217,9 +1240,9 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
-$('view').onclick = () => { if (modes.name === 'walking') { walk.toggleView(); return; } if (modes.name === 'sitting') { sit.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
+$('view').onclick = () => { if (modes.name === 'swimming') { swim.toggleView(); return; } if (modes.name === 'walking') { walk.toggleView(); return; } if (modes.name === 'sitting') { sit.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
 $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
-addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'swimming') swim.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -1260,6 +1283,7 @@ cv.addEventListener('pointermove', e => {
   else if (lookP && e.pointerId === lookP.id) {
     if (modes.name === 'walking') walk.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (modes.name === 'sitting') sit.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
+    else if (modes.name === 'swimming') swim.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
     else st.camYaw -= (e.clientX - lookP.x) * .006;
     lookP.x = e.clientX; lookP.y = e.clientY;
@@ -1525,6 +1549,13 @@ modes.register('sailing', {
   enter() { crew.visible = true; apply(); },
   update: (dt, t) => { me.x = st.x; me.z = st.z; const sp = step(dt, t); camOverride(); return sp; },
 });
+const swim = createSwimming({ camera, avatar, docks, keys, tj, sound, contextButton, H, toast, ripple: (x, z, s2, r) => taps.push({ x, z, s: s2, r }),
+  getBoat: () => (st.moored || st.dock) ? { x: st.x, z: st.z, hd: st.hd } : null, onExit: swimExit });
+modes.register('swimming', {
+  enter(from, o) { crew.visible = false; avatar.root.traverse(c => c.layers.enable(UNDER)); swim.enter(from, o); },   // seen through the water too
+  exit() { swim.exit(); avatar.root.traverse(c => c.layers.disable(UNDER)); },
+  update(dt, t) { const sp = step(dt, t); swim.update(dt, t); me.x = swim.pos.x; me.z = swim.pos.z; camOverride(); return sp; },
+});
 modes.register('walking', {
   enter(from, o) { crew.visible = false; walk.enter(from, o); },
   exit() { walk.exit(); },
@@ -1560,7 +1591,7 @@ const radio = createRadio({
   busyHands: () => carry > 0 || !!brew.holding(), getMode: () => modes.name, getSpot: () => walk.spot,
 });
 $('radioBtn').onclick = () => radio.open();
-window.__dock = { fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+window.__dock = { swim, startSwim, avatar, fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
 let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats(); window.__scene = scene; window.__tier = t => setTier(t); window.__info = () => new Promise(res => { renderer.info.autoReset = false; renderer.info.reset(); requestAnimationFrame(() => { const r = renderer.info.render; const o = { calls: r.calls, tris: r.triangles, progs: renderer.info.programs.length }; renderer.info.autoReset = true; res(o); }); });

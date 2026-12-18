@@ -39,8 +39,8 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
 
   // ---- stones: loose ones gathered in fields, with a few big boulders ----
   {
-    const geo = k => {
-      const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, v = new THREE.Vector3();
+    const geo = (k, det) => {
+      const g = new THREE.IcosahedronGeometry(1, det), p = g.attributes.position, v = new THREE.Vector3();
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i);
         const n = noise(v.x * 1.3 + k * 9, v.y * 1.3 + v.z * 1.7 + k) * .26 + noise(v.x * 3 + v.y * 2.1, v.z * 3 + k * 5) * .08;
@@ -51,8 +51,10 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
       return g;
     };
     const mat = lit('stone', {});
+    // pebbles and stones use a lighter shape (80 triangles); only the big boulders get the rounder one (320)
+    const bould = new THREE.InstancedMesh(geo(7, 2), mat, 260); let nb = 0;
     for (let k = 0; k < 3; k++) {
-      const N = 900, m = new THREE.InstancedMesh(geo(k + 1), mat, N); let n = 0;
+      const N = 900, m = new THREE.InstancedMesh(geo(k + 1, 1), mat, N); let n = 0;
       for (let i = 0; i < 40000 && n < N; i++) {
         const x = (r() - .5) * 560, z = (r() - .5) * 560; if (bedAt(x, z) > -1.4) continue;
         if (fbm(x * .022 + 40, z * .022, 2) < .06 && r() > .035) continue;
@@ -61,11 +63,34 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
           const s = big && !j ? 1.5 + r() * 1.9 : .22 + r() * r() * 1.1, px = x + (j ? (r() - .5) * (big ? 8 : 4) : 0), pz = z + (j ? (r() - .5) * (big ? 8 : 4) : 0), h = bedAt(px, pz);
           if (h + s > -.9) continue;
           o.position.set(px, h + s * .12, pz); o.rotation.set((r() - .5) * .6, r() * 6.28, (r() - .5) * .6); o.scale.set(s * (.8 + r() * .5), s * (.8 + r() * .4), s); o.updateMatrix();
-          m.setMatrixAt(n, o.matrix); const g = .16 + r() * .26, w = r() * .05; c.setRGB(g + w, g, g - w * .6); m.setColorAt(n++, c);
+          const g = .16 + r() * .26, w = r() * .05; c.setRGB(g + w, g, g - w * .6);
+          if (s > 1.2 && nb < 260) { bould.setMatrixAt(nb, o.matrix); bould.setColorAt(nb++, c); } else { m.setMatrixAt(n, o.matrix); m.setColorAt(n++, c); }
         }
       }
       m.userData.full = n; for (const part of splitInstances(m, 110)) { add(part); statics.push(part); }
     }
+    bould.userData.full = nb; for (const part of splitInstances(bould, 110)) { add(part); statics.push(part); }
+  }
+
+  // ---- sunken logs: old trunks lying on the bed, greened with moss, a branch or two still reaching up ----
+  {
+    const parts = [];
+    const trunk = new THREE.CylinderGeometry(.22, .3, 1, 9, 4, true).rotateZ(Math.PI / 2);
+    { const p = trunk.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setY(i, p.getY(i) + Math.sin(x * 2.3) * .03); } }
+    parts.push(trunk);
+    for (const [x, a, l] of [[.18, .9, .7], [-.25, -1.1, .55], [.05, 2.4, .45]]) {
+      const b = new THREE.CylinderGeometry(.04, .08, l, 6, 1, true).translate(0, l / 2, 0).rotateZ(-.5).rotateY(a).translate(x, .12, 0); parts.push(b);
+    }
+    const g = mergeGeometries(parts), N = 70, m = new THREE.InstancedMesh(g, lit('log', {}), N); let n = 0;
+    for (let i = 0; i < 20000 && n < N; i++) {
+      const x = (r() - .5) * 540, z = (r() - .5) * 540, h = bedAt(x, z); if (h > -2.4 || h < -14) continue;
+      if (fbm(x * .015 + 11, z * .015 - 7, 2) < .12) continue;
+      const L = 3 + r() * 6, a = r() * 6.28, hx = Math.cos(a) * L * .5, hz = -Math.sin(a) * L * .5, h1 = bedAt(x + hx, z + hz), h2 = bedAt(x - hx, z - hz);
+      if (Math.abs(h1 - h2) > 2.2 || Math.max(h1, h2) > -1.6) continue;
+      o.position.set(x, (h1 + h2) / 2 + .16, z); o.rotation.set(0, a, Math.atan2(h1 - h2, L) * .9); o.scale.set(L, .8 + r() * .6, .8 + r() * .6); o.updateMatrix();
+      m.setMatrixAt(n, o.matrix); const k = r(); c.setRGB(.20 + k * .08, .19 + k * .1, .11); m.setColorAt(n++, c);
+    }
+    m.userData.full = n; for (const part of splitInstances(m, 110)) { add(part); statics.push(part); }
   }
 
   // ---- weed: soft ribbons leaning with the water ----
@@ -119,8 +144,11 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
   FM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); FM.frustumCulled = false; add(FM);
   // each fish drops a soft shadow on the bed: the thing that makes the water look like glass
   const shG = new THREE.CircleGeometry(.5, 12).rotateX(-Math.PI / 2).scale(.34, 1, 1);
-  const SM = new THREE.InstancedMesh(shG, new THREE.MeshBasicMaterial({ color: 0x03141a, transparent: true, opacity: .32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), NF);
+  const shTex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv); })();
+  const SM = new THREE.InstancedMesh(shG, new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: shTex, transparent: true, opacity: .26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), NF);
   SM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); SM.frustumCulled = false; add(SM);
+  for (let i = 0; i < NF; i++) SM.setColorAt(i, c.setRGB(.012, .08, .1)); SM.instanceColor.setUsage(THREE.DynamicDrawUsage);
 
   const schools = []; let id = 0;
   for (const [n, len, col, spread, spd] of KINDS) {
@@ -178,10 +206,11 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
           f.ph += dt * (3.5 + sp * 5.5); aPh.array[f.id] = f.ph;
           const k = i < shown && f.bed < -1.3 ? f.l * s.show : 0;
           o.position.set(f.x, f.y, f.z); o.rotation.set(0, f.hd, 0); o.scale.setScalar(k); o.updateMatrix(); FM.setMatrixAt(f.id, o.matrix);
-          const up = f.y - f.bed, sx = f.x + lx * up, sz = f.z + lz * up; o.position.set(sx, bedAt(sx, sz) + .05, sz); o.scale.setScalar(k * (1 + up * .04)); o.updateMatrix(); SM.setMatrixAt(f.id, o.matrix);
+          const up = f.y - f.bed, sx = f.x + lx * up, sz = f.z + lz * up; o.position.set(sx, bedAt(sx, sz) + .05, sz); o.scale.setScalar(k * (.9 + up * .1) / (1 + up * .05)); o.updateMatrix(); SM.setMatrixAt(f.id, o.matrix);
+          { const q = Math.min(1, up / 7); c.setRGB(.012 + .13 * q, .08 + .22 * q, .10 + .23 * q); SM.setColorAt(f.id, c); }   // higher fish: fainter, softer shadow
         });
       }
-      first = false; FM.instanceMatrix.needsUpdate = SM.instanceMatrix.needsUpdate = aPh.needsUpdate = true;
+      first = false; FM.instanceMatrix.needsUpdate = SM.instanceMatrix.needsUpdate = aPh.needsUpdate = true; if (SM.instanceColor) SM.instanceColor.needsUpdate = true;
     },
   };
 }

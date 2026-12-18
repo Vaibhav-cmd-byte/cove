@@ -193,13 +193,15 @@ const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
 // ================= trees, rocks =================
 const obst = [];   // trunks and boulders you can't walk through: {x, z, r, m: mesh, i: instance}
-const forest = [];
+const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter shape on low and medium
 {
   const pineG = mergeGeometries([new THREE.ConeGeometry(2.6, 5, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(2, 4.4, 8).translate(0, 6.2, 0), new THREE.ConeGeometry(1.3, 3.6, 8).translate(0, 8.6, 0)]);
-  const blob = (r, x, y, z) => { const g = new THREE.IcosahedronGeometry(r, 1); const p = g.attributes.position;
+  const blob = (r, x, y, z, det = 1) => { const g = new THREE.IcosahedronGeometry(r, det); const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const k = 1 + .22 * (hash(i * 7 + (r * 10 | 0), 3) - .5); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .9, p.getZ(i) * k); }
     return g.translate(x, y, z); };
   const leafG = mergeGeometries([blob(2.6, 0, 5.2, 0), blob(2, 1.6, 4.3, .6), blob(1.9, -1.3, 4.6, -.8), blob(1.7, .2, 6.9, .3)]); leafG.computeVertexNormals();
+  const leafG0 = mergeGeometries([blob(2.7, 0, 5.2, 0, 0), blob(2.1, 1.6, 4.3, .6, 0), blob(2, -1.3, 4.6, -.8, 0), blob(1.8, .2, 6.9, .3, 0)]); leafG0.computeVertexNormals();
+  leafLOD.full = leafG; leafLOD.lite = leafG0;
   const trunkG = new THREE.CylinderGeometry(.22, .38, 4.6, 6).translate(0, 2.1, 0);
   const leafM = new THREE.MeshStandardMaterial({ roughness: .85, flatShading: true });
   leafM.onBeforeCompile = s => {
@@ -227,7 +229,7 @@ const forest = [];
   };
   for (const [cx, cz, r] of ISLANDS) for (let i = 0; i < 260; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d); }
   for (let i = 0; i < 16000 && np + nb < 2 * N - 10; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
-  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 190)) { scene.add(aboveWater(part)); forest.push(part); } }
+  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 190)) { scene.add(aboveWater(part)); forest.push(part); if (m === B) leafLOD.parts.push(part); } }
   for (const o of obst) { const at = o.m.userData.at; if (at) [o.m, o.i] = at[o.i]; }   // collisions follow each tree into its grove
 
   // shoreline boulders
@@ -1139,6 +1141,7 @@ function apply() {
     builtShadow = S.shadow;
   }
   for (const m of forest) m.count = Math.round(m.userData.full * S.trees);
+  { const g = S.preset === 'low' || S.preset === 'medium' ? leafLOD.lite : leafLOD.full; for (const m of leafLOD.parts) m.geometry = g; }
   for (const b of birds) b.g.visible = S.preset !== 'low';
   motes.visible = S.preset !== 'low';
   if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
@@ -1560,7 +1563,7 @@ $('radioBtn').onclick = () => radio.open();
 window.__dock = { fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 let dtS = 1 / 60;
-let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats();
+let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats(); window.__scene = scene; window.__tier = t => setTier(t); window.__info = () => new Promise(res => { renderer.info.autoReset = false; renderer.info.reset(); requestAnimationFrame(() => { const r = renderer.info.render; const o = { calls: r.calls, tris: r.triangles, progs: renderer.info.programs.length }; renderer.info.autoReset = true; res(o); }); });
 const hasLight = o => { let f = false; o.traverse(c => { f = f || c.isLight; }); return f; };
 const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children).filter(o => !hasLight(o)).concat(radio.meshes);   // never lights: changing their number makes every material rebuild
 function frame() {

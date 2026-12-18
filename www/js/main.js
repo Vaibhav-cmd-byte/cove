@@ -29,22 +29,30 @@ import { createFishing } from './activities/fishing.js';
 import { createCooking } from './activities/cooking.js';
 import { save as store } from './core/save.js';
 import { createYoga } from './activities/yoga.js';
-import { ABOVE, aboveWater, tileGrid, splitInstances, createDynRes } from './core/perf.js';
+import { TIERS, guessTier, timeFrames, createPacer } from './core/device.js';
+import { ABOVE, aboveWater, tileGrid, tileLOD, lakeSheet, bakeJoints, splitInstances, createDynRes } from './core/perf.js';
 import { createRadio } from './activities/radio.js';
 import { createUnderwater, CAUSTICS, UNDER } from './world/underwater.js';
 
 const $ = id => document.getElementById(id);
 
 // ================= settings =================
+// lod: how rich the world's shapes are (0 to 3), separate from the picture settings. px: most pixels drawn, in millions, so big screens stay smooth
 const PRESETS = {
-  low:    { res: .55, refl: 0,   refr: 0,  shadow: 0,    detail: 3, trees: .3,  bloom: 0, clouds: 0, aa: 0 },
-  medium: { res: .75, refl: .35, refr: .5, shadow: 0,    detail: 5, trees: .6,  bloom: 1, clouds: 1, aa: 0 },
-  high:   { res: .85, refl: .7,  refr: 1, shadow: 1024, detail: 7, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
-  ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1 },
+  lite:   { res: .5,  refl: 0,   refr: 0,  shadow: 0,    detail: 2, trees: .2,  bloom: 0, clouds: 0, aa: 0, lod: 0 },
+  low:    { res: .55, refl: 0,   refr: 0,  shadow: 0,    detail: 3, trees: .3,  bloom: 0, clouds: 0, aa: 0, lod: 1 },
+  medium: { res: .75, refl: .35, refr: .5, shadow: 0,    detail: 5, trees: .6,  bloom: 1, clouds: 1, aa: 0, lod: 1 },
+  high:   { res: .85, refl: .7,  refr: 1, shadow: 1024, detail: 7, trees: 1,   bloom: 1, clouds: 1, aa: 1, lod: 2 },
+  ultra:  { res: 1,   refl: .7,  refr: 1,  shadow: 2048, detail: 9, trees: 1,   bloom: 1, clouds: 1, aa: 1, lod: 3 },
 };
+const PIXELS = { lite: .45, low: .75, medium: 1.3, high: 2.6, ultra: 5.2 };
+// per world-detail level: where the ground gets simpler, how far trees keep their full crowns, how finely the lake is cut
+const LOD = [{ near: 30, far: 130, leaf: 0, sheet: 72 }, { near: 70, far: 220, leaf: 0, sheet: 104 }, { near: 130, far: 340, leaf: 110, sheet: 152 }, { near: 240, far: 560, leaf: 260, sheet: 208 }];
+const light = () => S.preset === 'low' || S.preset === 'lite';
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, dyn: 1, cine: 1, autohide: 1 }, PRESETS[touch ? 'medium' : 'high']);
-try { Object.assign(S, JSON.parse(localStorage.getItem('cove.settings') || '{}')); } catch (e) {}
+const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, dyn: 1, cine: 1, autohide: 1, cap: touch ? 60 : 0, manual: 0 }, PRESETS[touch ? 'medium' : 'high']);
+let saved = null; try { saved = JSON.parse(localStorage.getItem('cove.settings') || 'null'); Object.assign(S, saved || {}); } catch (e) {}
+if (PRESETS[S.preset] && !(saved && 'lod' in saved)) S.lod = PRESETS[S.preset].lod;
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
 const saveSettings = () => { try { localStorage.setItem('cove.settings', JSON.stringify(S)); } catch (e) {} };
 
@@ -53,6 +61,12 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .85;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 document.body.prepend(renderer.domElement);
+let firstRun = false; try { firstRun = !saved && !localStorage.getItem('cove.tier'); } catch (e) {}
+const device = guessTier(renderer.getContext(), touch);
+if (firstRun && S.autoq) Object.assign(S, PRESETS[device.tier], { preset: device.tier });
+// the phone took the graphics memory back (too many apps, or too much detail): come back one step lighter instead of a black screen
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); const i = TIERS.indexOf(S.preset); if (i > 0 && !document.hidden) { Object.assign(S, PRESETS[TIERS[i - 1]], { preset: TIERS[i - 1] }); saveSettings(); } });
+renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .3, 6000); camera.layers.enable(ABOVE);
 const HOR = new THREE.Color(.60, .68, .72), ZEN = new THREE.Color(.20, .36, .58), SUNC = new THREE.Color(1, .9, .74);
@@ -220,7 +234,7 @@ const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter sha
   const leafG = mergeGeometries([blob(2.6, 0, 5.2, 0), blob(2, 1.6, 4.3, .6), blob(1.9, -1.3, 4.6, -.8), blob(1.7, .2, 6.9, .3)]); leafG.computeVertexNormals();
   const leafG0 = mergeGeometries([blob(2.7, 0, 5.2, 0, 0), blob(2.1, 1.6, 4.3, .6, 0), blob(2, -1.3, 4.6, -.8, 0), blob(1.8, .2, 6.9, .3, 0)]); leafG0.computeVertexNormals();
   leafLOD.full = leafG; leafLOD.lite = leafG0;
-  const trunkG = new THREE.CylinderGeometry(.22, .38, 4.6, 6).translate(0, 2.1, 0);
+  const trunkG = new THREE.CylinderGeometry(.22, .38, 4.6, 6, 1, true).translate(0, 2.1, 0);   // no end caps: they're always hidden
   const leafM = new THREE.MeshStandardMaterial({ roughness: .85, flatShading: true });
   leafM.onBeforeCompile = s => {
     s.uniforms.uTime = timeU;
@@ -247,7 +261,7 @@ const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter sha
   };
   for (const [cx, cz, r] of ISLANDS) for (let i = 0; i < 260; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d); }
   for (let i = 0; i < 16000 && np + nb < 2 * N - 10; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
-  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 190)) { scene.add(aboveWater(part)); forest.push(part); if (m === B) leafLOD.parts.push(part); } }
+  for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 150)) { scene.add(aboveWater(part)); forest.push(part); if (m === B) leafLOD.parts.push(part); } }
   for (const o of obst) { const at = o.m.userData.at; if (at) [o.m, o.i] = at[o.i]; }   // collisions follow each tree into its grove
 
   // shoreline boulders
@@ -789,13 +803,13 @@ function worldStep(dt, t) {
   shower.amt += Math.max(-dt / 8, Math.min(dt / 8, shower.target - shower.amt));
   const ra = shower.amt; rainU.value = ra;
   const mt = S.mist && curP ? curP.mist : 0; mistU.value += (mt - mistU.value) * Math.min(1, dt * .3);
-  const mistN = S.preset === 'low' ? 2 : S.preset === 'medium' ? 3 : 4;
+  const mistN = S.preset === 'lite' ? 1 : S.preset === 'low' ? 2 : S.preset === 'medium' ? 3 : 4;
   for (const [mi, m] of mistLayers.entries()) { m.visible = mistU.value > .01 && mi < mistN; m.position.x = camera.position.x; m.position.z = camera.position.z; }
   if (curP) {
     sunL.intensity = curP.li * (1 - .55 * ra); hemi.intensity = curP.hemi * (1 - .2 * ra);
     const dens = curP.fog + mistU.value * .0022 + ra * .0024; scene.fog.density = dens; wMat.uniforms.uFogD.value = dens;
     motes.material.opacity = curP.glow * (1 - ra) * (1 - curP.night * .85);
-    const ffk = Math.max(curP.night, curP.lan > 1 ? .6 : 0) * (1 - ra); fireflies.visible = ffk > .02 && S.preset !== 'low';
+    const ffk = Math.max(curP.night, curP.lan > 1 ? .6 : 0) * (1 - ra); fireflies.visible = ffk > .02 && !light();
     if (fireflies.visible) for (let i = 0; i < FF; i++) { const b = ffBase[i], j = i * 3, ph = b[3];
       ffPos[j] = b[0] + Math.sin(t * .4 + ph) * 1.5; ffPos[j + 1] = b[1] + Math.sin(t * .7 + ph * 2) * .4; ffPos[j + 2] = b[2] + Math.cos(t * .33 + ph) * 1.5;
       const bl = Math.max(0, Math.sin(t * (1.2 + (ph % 1)) + ph)) ** 6 * ffk; ffCol[j] = .75 * bl; ffCol[j + 1] = 1 * bl; ffCol[j + 2] = .35 * bl; }
@@ -1047,7 +1061,7 @@ const wMat = new THREE.ShaderMaterial({
   float fg=1.-exp(-pow(uFogD*dist,2.));col=mix(col,uFog,fg);alpha=mix(alpha,1.,fg);
   gl_FragColor=vec4(col,alpha);}`
 });
-const water = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200, 300, 300).rotateX(-Math.PI / 2), wMat);
+const water = new THREE.Mesh(lakeSheet(104), wMat); let sheetN = 104;
 water.frustumCulled = false; scene.add(water);
 const under = createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU: bedTintU });
 const BASEA = WAVES.map(w => w.z);
@@ -1207,14 +1221,15 @@ let gfxKey = '';
 function apply() {
   if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
   // phones get a lower pixel-ratio ceiling per preset: smooth beats sharp
-  const cap = touch ? ({ low: .75, medium: 1, high: 1.25, ultra: 1.5 }[S.preset] || 1) : 2;
-  const dpr = Math.max(.5, Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res * (S.dyn ? dyn.k : 1));
+  const cap = touch ? ({ lite: .6, low: .75, medium: 1, high: 1.25, ultra: 1.5 }[S.preset] || 1) : 2;
+  const budget = Math.sqrt((PIXELS[S.preset] || 2.6) * 1e6 / (innerWidth * innerHeight));   // a 4K screen or a big tablet doesn't have to fill every pixel
+  const dpr = Math.max(Math.min(.5, budget), Math.min(Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res, budget) * (S.dyn ? dyn.k : 1));
   const key = [dpr.toFixed(3), S.aa, innerWidth, innerHeight, S.refl, S.refr].join('|');
   if (key !== gfxKey) {
     gfxKey = key;
     renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    camera.aspect = innerWidth / innerHeight; camera.zoom = Math.max(.8, Math.min(1, .8 + (camera.aspect - .5) * .5)); camera.updateProjectionMatrix();   // held upright: step back a little, so the lake still fits
     renderer.getDrawingBufferSize(resU);
     const rs = S.refl || .25; reflRT.setSize(Math.max(64, resU.x * rs | 0), Math.max(64, resU.y * rs | 0));
     const fs = { .5: .72, 1: 1 }[S.refr] || S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0)); wMat.uniforms.uRefrT.value.set(.5 / refrRT.width, .5 / refrRT.height);
@@ -1233,9 +1248,10 @@ function apply() {
     builtShadow = S.shadow;
   }
   for (const m of forest) m.count = Math.round(m.userData.full * S.trees);
-  { const g = S.preset === 'low' || S.preset === 'medium' ? leafLOD.lite : leafLOD.full; for (const m of leafLOD.parts) m.geometry = g; }
-  for (const b of birds) b.g.visible = S.preset !== 'low';
-  motes.visible = S.preset !== 'low';
+  { const n = LOD[S.lod].sheet; if (n !== sheetN) { water.geometry.dispose(); water.geometry = lakeSheet(n); sheetN = n; } }
+  for (const b of birds) b.g.visible = !light();
+  motes.visible = !light();
+  document.body.classList.toggle('light', light() || (touch && S.preset !== 'high' && S.preset !== 'ultra'));   // glassy blur behind buttons is surprisingly costly on phones
   if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
   $('night').setAttribute('aria-pressed', S.mood === 'night');
   const hv = S.view === 'helm';
@@ -1255,7 +1271,9 @@ const pct = v => Math.round(v * 100) + '%';
 const UI = [
   ['h', 'Graphics'],
   ['mood', 'Vibe', 'seg', [['sunrise', 'Sunrise'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['day', 'Day'], ['night', 'Night']]],
-  ['preset', 'Quality preset', 'seg', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]],
+  ['preset', 'Quality preset', 'seg', [['auto', 'Auto'], ['lite', 'Lite'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['ultra', 'Ultra']]],
+  ['lod', 'World detail', 'seg', [[0, 'Light'], [1, 'Balanced'], [2, 'Full'], [3, 'Max']]],
+  ['cap', 'Frame rate', 'seg', [[30, 'Save battery'], [60, 'Smooth'], [0, 'Max']]],
   ['res', 'Resolution', 'range', .5, 1, .05, pct],
   ['refl', 'Reflections', 'seg', [[0, 'Off'], [.35, 'Low'], [.7, 'High']]],
   ['refr', 'Water refraction', 'seg', [[0, 'Off'], [.5, 'Low'], [1, 'High']]],
@@ -1265,7 +1283,7 @@ const UI = [
   ['bloom', 'Sun glow', 'seg', [[0, 'Off'], [1, 'On']]],
   ['clouds', 'Clouds', 'seg', [[0, 'Off'], [1, 'On']]],
   ['aa', 'Anti-aliasing', 'seg', [[0, 'Off'], [1, 'On']]],
-  ['autoq', 'Auto pick quality (once, at start)', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['autoq', 'Lower quality if it gets slow', 'seg', [[0, 'Off'], [1, 'On']]],
   ['dyn', 'Keep it smooth (auto sharpness)', 'seg', [[0, 'Off'], [1, 'On']]],
   ['cine', 'Drifting camera when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['autohide', 'Hide buttons when idle', 'seg', [[0, 'Off'], [1, 'On']]],
@@ -1294,7 +1312,8 @@ function markCustom() { const p = PRESETS[S.preset]; if (p && Object.keys(p).som
 $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
-  if (k === 'preset') { dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps'].includes(k)) markCustom(); }
+  if (k === 'preset' && v === 'auto') { S.manual = 0; S.autoq = 1; tuneUp(); renderUI(); return; }
+  if (k === 'preset') { S.manual = 1; dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps', 'cap'].includes(k)) markCustom(); }
   apply(); renderUI();
 });
 $('rows').addEventListener('input', e => {
@@ -1539,10 +1558,10 @@ let fpsN = 0, fpsT = 0;
 const _sp = new THREE.Vector3();
 // auto quality: if it stays below ~28 fps, step the preset down quietly (never up, so it doesn't flip-flop)
 let aqT = 0, aqN = 0, aqWait = 8;
-let aqSamples = [], aqLocked = false, aqStepped = false, aqLow = 0, aqTime = 0;
+let aqSamples = [], aqLocked = false, aqCool = 0, aqLow = 0, aqTime = 0;
 function pickTier(fps) {
-  const order = ['low', 'medium', 'high', 'ultra'];
-  let tier = fps < 26 ? 'low' : fps < 40 ? 'medium' : fps < 55 ? 'high' : 'ultra';
+  const order = TIERS;
+  let tier = fps < 17 ? 'lite' : fps < 26 ? 'low' : fps < 40 ? 'medium' : fps < 55 ? 'high' : 'ultra';
   const cur = order.indexOf(S.preset); if (cur >= 0 && order.indexOf(tier) > cur) tier = S.preset;   // never raise above what you chose
   return tier;
 }
@@ -1552,8 +1571,19 @@ function setTier(tier, note) {
   try { localStorage.setItem('cove.tier', tier); } catch (e) {}
   if (note) { const n = $('toast'); n.textContent = note; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 4000); }
 }
+// time a few real frames and settle on the level this device handles with room to spare (first start, or Settings → Auto)
+function tuneUp() {
+  const gl = renderer.getContext(); let i = TIERS.indexOf(device.tier);
+  const at = n => { dyn.reset(); Object.assign(S, PRESETS[TIERS[n]], { preset: TIERS[n] }); apply(); return timeFrames(gl, drawOnce); };
+  let ms = at(i);
+  if (ms > 15) while (i > 0 && ms > 15) ms = at(--i);
+  else if (ms < 5 && i < TIERS.length - (touch ? 2 : 1)) { const up = at(i + 1); if (up < 10) i++; else at(i); }   // phones go up to High by themselves; Ultra is yours to choose
+  try { localStorage.setItem('cove.tier', S.preset); } catch (e) {}
+  aqLocked = true; aqSamples = []; aqCool = 4; window.__tune = { gpu: device.gpu, tier: S.preset, ms };
+}
 function autoQuality(dt) {
-  if (!S.autoq || aqStepped) return;
+  if (!S.autoq || S.manual || S.cap === 30) return;
+  if (aqCool > 0) { aqCool -= dt; aqSamples = []; return; }
   aqSamples.push(dt);
   if (!aqLocked) {
     // measure ~4 s of frames (start screen + first seconds), skip the first second of shader warm-up
@@ -1565,13 +1595,13 @@ function autoQuality(dt) {
     }
     return;
   }
-  // after locking: only if it stays really low for ~20 s, step down once, quietly
+  // after that: if it stays slow for about ten seconds, go one step lighter, then give it time to settle
   if (aqSamples.length >= 60) {
-    const xs = aqSamples.sort((a, b) => a - b), fps = 1 / xs[xs.length >> 1]; aqSamples = [];
-    aqLow = fps < 20 ? aqLow + 1 : 0;
-    if (aqLow >= 20 && started) {
-      const order = ['low', 'medium', 'high', 'ultra'], i = order.indexOf(S.preset);
-      aqStepped = true; if (i > 0) setTier(order[i - 1], 'lowered graphics a little to keep it smooth');
+    const span = aqSamples.reduce((a, b) => a + b, 0), xs = aqSamples.sort((a, b) => a - b), fps = 1 / xs[xs.length >> 1]; aqSamples = [];
+    aqLow = fps < 26 ? aqLow + span : 0;
+    if (aqLow >= 10 && started) {
+      const order = TIERS, i = order.indexOf(S.preset);
+      aqCool = 20; aqLow = 0; if (i > 0) setTier(order[i - 1], 'lowered graphics a little to keep it smooth');
     }
   }
 }
@@ -1667,14 +1697,25 @@ contextButton.init();
 let dtS = 1 / 60;
 let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats(); window.__scene = scene; window.__tier = t => setTier(t); window.__info = () => new Promise(res => { renderer.info.autoReset = false; renderer.info.reset(); requestAnimationFrame(() => { const r = renderer.info.render; const o = { calls: r.calls, tris: r.triangles, progs: renderer.info.programs.length }; renderer.info.autoReset = true; res(o); }); });
 const hasLight = o => { let f = false; o.traverse(c => { f = f || c.isLight; }); return f; };
-const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children).filter(o => !hasLight(o)).concat(radio.meshes);   // never lights: changing their number makes every material rebuild
-function frame() {
+bakeJoints(camp, [fire.lamp]); bakeJoints(crew, [angler.bob]); bakeJoints(homeCamp.group, [homeCamp.mug]); for (const d of deers) bakeJoints(d.g); for (const b of birds) bakeJoints(b.g, [b.wr, b.wl]);
+const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children).filter(o => !hasLight(o)).concat(radio.meshes, deers.map(d => d.g), birds.map(b => b.g));   // never lights: changing their number makes every material rebuild
+const pacer = createPacer(), eyeFar = { air: 6000, water: 115 };   // past 115 m the water has swallowed everything
+let lodT = 0;
+function worldLOD(uw) {
+  const L = LOD[S.lod], e = camera.position;
+  tileLOD(terrain, e, L.near, L.far);
+  for (const m of leafLOD.parts) { const b = m.boundingSphere; m.userData.near = L.leaf > 0 && Math.hypot(b.center.x - e.x, b.center.z - e.z) - b.radius < L.leaf; m.geometry = m.userData.near ? leafLOD.full : leafLOD.lite; }
+  water.position.set(Math.round(e.x / 2) * 2, 0, Math.round(e.z / 2) * 2);
+  const far = uw ? eyeFar.water : eyeFar.air; if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
+}
+function frame(now) {
   if (paused) return;
+  if (!pacer.tick(now ?? performance.now(), S.cap)) { requestAnimationFrame(frame); return; }
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
-  autoQuality(raw); if (S.dyn && started && (aqLocked || !S.autoq)) dyn.sample(raw);
+  autoQuality(raw); if (S.dyn && started && S.cap !== 30 && (aqLocked || !S.autoq)) dyn.sample(raw);
   const sp = modes.update(dt, t);
   worldStep(dt, t);
-  _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); under.update(dt, t, me, _boat, S.trees, SUN);
+  _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); under.update(dt, t, me, _boat, S.trees, SUN, camera.position.y < -.05 ? 70 : S.lod > 1 ? 130 : 95);
   acc += dt; let n = 0;
   while (acc > 1 / 60 && n < 3) {
     acc -= 1 / 60; n++;
@@ -1686,7 +1727,7 @@ function frame() {
   // the mirror image is redrawn every frame so the lake never flickers; only the slow-moving shadows rest every other frame (not on ultra)
   const every = S.preset === 'ultra' || frameN < 4, mirrorNow = true, shadowNow = every || frameN % 2 === 1; frameN++;
   // ---- eyes under the surface? then the lake becomes the sky: water haze, no mirror, no looking-down pass ----
-  const uw = camera.position.y < -.05;
+  const uw = camera.position.y < -.05; worldLOD(uw);
   dv.update(dt, t, { under: uw, mood: S.mood, night: curP ? curP.night : 0, tier: S.preset, fog: scene.fog });
   garden.update(uw, camera.position.x, camera.position.z, S.trees);
   swimArms.update(uw && modes.name === 'swimming' && swim.firstPerson, dt, t, avatar.swimPhase, swim.speed);
@@ -1701,15 +1742,22 @@ function frame() {
   renderer.shadowMap.needsUpdate = shadowNow && !!S.refl && !uw;
   water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
   // little camp things are too small to see mirrored from far away
-  for (const o of farProps) o.userData.was = o.visible, o.visible = o.visible && o.getWorldPosition(v3).distanceTo(camera.position) < 80;
+  // people, tents and logs that would be a speck on this screen are skipped; in the mirror, so is anything small past 80 m
+  const speck = resU.y * .5 * camera.zoom / Math.tan(camera.fov * Math.PI / 360);
+  for (const o of farProps) {
+    const u = o.userData; if (u.rad === undefined) u.rad = Math.max(.3, new THREE.Box3().setFromObject(o).getSize(v3).length() / 2) || .3;
+    const d = o.getWorldPosition(v3).distanceTo(camera.position); u.was = o.visible; u.seen = o.visible && u.rad * speck / d > 1.3; o.visible = u.seen && d < 80;
+  }
   if (S.refl && mirrorNow && !uw) {
-    mirrorCam.fov = camera.fov; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
+    for (const m of leafLOD.parts) m.geometry = leafLOD.lite;   // ripples hide the difference
+    mirrorCam.fov = camera.fov; mirrorCam.zoom = camera.zoom; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
     mirrorCam.lookAt(camera.position.x + v3.x, -(camera.position.y + v3.y), camera.position.z + v3.z); mirrorCam.updateMatrixWorld();
     mirrorVP.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
     renderer.clippingPlanes = clip; renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.clippingPlanes = [];
+    for (const m of leafLOD.parts) if (m.userData.near) m.geometry = leafLOD.full;
   }
-  for (const o of farProps) o.visible = o.userData.was;
+  for (const o of farProps) o.visible = o.userData.seen;
   // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
   if (S.refr && !uw) {
     const fd = scene.fog.density; scene.fog.density = 0; wMat.uniforms.uNF.value.set(camera.near, camera.far);   // no air haze under water
@@ -1725,6 +1773,7 @@ function frame() {
     raysPass.enabled = raysPass.uniforms.uAmt.value > .01 && !uw;
   }
   composer.render();
+  for (const o of farProps) o.visible = o.userData.was;
   if (S.autohide && started && performance.now() - lastInput > 6000 && $('panel').hidden) document.body.classList.add('idle');
   fpsN++; fpsT += dt; if (fpsT > .5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
   requestAnimationFrame(frame);
@@ -1735,6 +1784,13 @@ camera.position.set(st.x - Math.sin(st.hd) * 26, 12, st.z - Math.cos(st.hd) * 26
 requestAnimationFrame(frame);
 
 // ================= start + install =================
+// one full picture the way the game draws it: mirror, look-down pass, then the scene (used for timing)
+function drawOnce() {
+  water.visible = false; worldLOD(false);
+  if (S.refl) { mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z); renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); }
+  if (S.refr) { camera.layers.disable(ABOVE); camera.layers.enable(UNDER); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); camera.layers.disable(UNDER); }
+  renderer.setRenderTarget(null); water.visible = true; composer.render();
+}
 function prewarm() {
   const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
   const keepFog = scene.fog.density;
@@ -1742,6 +1798,7 @@ function prewarm() {
     renderer.compile(scene, camera);
     renderer.clippingPlanes = clip; renderer.compile(scene, mirrorCam); renderer.clippingPlanes = [];   // reflection pass variants
     dv.prewarm(() => composer.render());
+    if (firstRun && S.autoq) tuneUp();
   } catch (e) { console.warn('prewarm', e); }
   for (const o of hidden) o.visible = false; scene.fog.density = keepFog;
 }

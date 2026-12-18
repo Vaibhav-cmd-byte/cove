@@ -65,6 +65,17 @@ body{text-transform:lowercase}
 #btns button,#inst{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);border-radius:999px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:opacity .4s}
 #btns button[aria-pressed=true]{background:rgba(95,224,200,.25);border-color:var(--acc)}
 @media(max-width:920px){#hud p{margin-top:30px;max-width:205px}#btns{gap:6px}#btns button{padding:0 11px}}
+/* small screens: one row of buttons you can swipe, under the title, with settings first */
+@media(max-width:760px){
+ #btns{left:0;right:0;top:calc(max(14px,env(safe-area-inset-top)) + 34px);flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 36px),transparent)}
+ #btns::-webkit-scrollbar{display:none}#btns button{flex:none}#btns #set{order:-1}
+ #hud p{margin-top:62px;max-width:min(300px,80vw)}#toast{top:calc(max(14px,env(safe-area-inset-top)) + 122px);width:max-content;max-width:88vw;text-align:center;border-radius:18px}
+}
+@media(max-height:430px){#hud h1{display:none}#hud p{margin-top:52px}#btns{top:max(10px,env(safe-area-inset-top))}#toast{top:92px}#spd b{font-size:34px}}
+@media(max-width:430px){#panel .seg button{font-size:12px;padding-left:2px;padding-right:2px}}
+/* big, far-away screens */
+@media(min-width:2200px) and (min-height:1200px){#hud,#btns,#spd,#ctx,#choice,#toast,#panel,#helmui{zoom:1.35}}
+body.light *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}body.light #btns button,body.light #ctx,body.light #choice button,body.light #toast{background-color:rgba(14,30,32,.42)}body.light #btns button[aria-pressed=true]{background:rgba(60,160,145,.5)}
 body.zen #hud,body.zen #spd,body.zen #btns button:not(#zen){opacity:0;pointer-events:none}
 body.zen #zen{opacity:.35}
 #hud,#spd,#btns,#helmui{transition:opacity 1.2s ease}

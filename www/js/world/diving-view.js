@@ -18,10 +18,10 @@ export const CFG = {
     night:   { deep: [.001, .005, .010], open: [.006, .026, .042], glow: [.020, .045, .06], sun: [.20, .32, .42], amb: [.020, .055, .085] },
   },
   fade: [.155, .054, .074],   // how fast red, green and blue disappear, per metre
-  caus: { low: 96, medium: 144, high: 200, ultra: 256 },      // how finely the light sheet is cut
-  beams: { low: 0, medium: 10, high: 16, ultra: 24 },         // steps along each beam (0 = no beams)
+  caus: { lite: 64, low: 96, medium: 144, high: 200, ultra: 256 },      // how finely the light sheet is cut
+  beams: { lite: 0, low: 0, medium: 10, high: 16, ultra: 24 },         // steps along each beam (0 = no beams)
   beamGlow: .030,
-  silt: { low: 120, medium: 260, high: 420, ultra: 600 },
+  silt: { lite: 60, low: 120, medium: 260, high: 420, ultra: 600 },
   breathSecs: 38,             // how long a breath lasts
   muffle: 520,                // Hz: how muffled sound gets under water
 };

@@ -186,10 +186,10 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
     meshes: all,
     stats: () => ({ stones: statics.length, tris: statics.filter(m => m.visible).length, schools: schools.map(s => { const f = s.fish[0]; return [+f.x.toFixed(1), +f.y.toFixed(1), +f.z.toFixed(1)]; }) }),
     // me: where you are; boat: {x, z, speed}; amount 0..1 thins things out on lighter graphics; sun: direction, so shadows fall the right way
-    update(dt, t, me, boat, amount, sun) {
+    update(dt, t, me, boat, amount, sun, reach = 130) {
       tick++;
       if (tick % 20 === 1) for (const m of statics) {
-        const b = m.boundingSphere; m.visible = Math.hypot(b.center.x - me.x, b.center.z - me.z) < 130 + b.radius;
+        const b = m.boundingSphere; m.visible = Math.hypot(b.center.x - me.x, b.center.z - me.z) < reach + b.radius;
         m.count = Math.round(m.userData.full * (.35 + .65 * amount));
       }
       const lx = -sun.x / Math.max(sun.y, .45) * .75, lz = -sun.z / Math.max(sun.y, .45) * .75;

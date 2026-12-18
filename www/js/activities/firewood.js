@@ -1,6 +1,7 @@
 // Fallen sticks in the trees behind home camp. Pick them up (up to three in your arms) and carry them to the fire.
 // A picked stick grows back after a few minutes, somewhere nearby.
 import * as THREE from 'three';
+import { bakeJoints } from '../core/perf.js';
 
 export function createFirewood({ scene, H, spot, count = 12 }) {
   const [ex, ez] = spot.edge, [dx, dz] = spot.dir, px = -dz, pz = dx, A = spot.area;
@@ -25,7 +26,7 @@ export function createFirewood({ scene, H, spot, count = 12 }) {
     const main = new THREE.Mesh(mainG, i % 2 ? barkA : barkB); main.scale.set(len, 1, 1); m.add(main);
     for (let k = 0; k < 2; k++) { const tw = new THREE.Mesh(twigG, barkA); tw.position.x = (r() - .5) * len * .7; tw.rotation.set(0, r() * 6.28, .5 + r() * .7); m.add(tw); }
     m.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
-    scene.add(m);
+    bakeJoints(m); scene.add(m);
     const s = { mesh: m, x: 0, z: 0, gone: 0 };
     const place = () => { const p = pickSpot(); s.x = p[0]; s.z = p[1]; m.position.set(p[0], H(p[0], p[1]) + .04, p[1]); m.rotation.set(0, r() * 6.28, (r() - .5) * .1); m.visible = true; s.gone = 0; };
     place(); s.place = place; sticks.push(s);

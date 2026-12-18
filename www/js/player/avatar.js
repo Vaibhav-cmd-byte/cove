@@ -4,6 +4,7 @@
 // Animated procedurally: idle, walk, sit, carry, hold, sip, rod, and four swim strokes (breaststroke, crawl, glide, back float)
 // plus treading water. Faces +Z. Feet at the group's origin. About 1.76 m tall. Roughly 9k triangles.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DU, DIVE_GLSL } from '../world/diving-view.js';
 
 const V2 = THREE.Vector2;
@@ -159,6 +160,19 @@ export function createAvatar() {
   swimParts.push(mesh(trunkGeo([[.13, -.18], [.168, -.12], [.178, -.06], [.17, 0], [.162, .035]], 1.12, .84), shortsM, hips));
   { const d = mesh(new THREE.CylinderGeometry(.004, .004, .07, 4), stripeM, hips, .02, -.03, .14); d.rotation.z = .1; swimParts.push(d); }   // drawstring
 
+  // parts on the same joint, of the same material and worn together, become one mesh: same body, far fewer draw calls
+  {
+    const lists = [landParts, swimParts, covered], joints = []; root.traverse(o => { if (!o.isMesh) joints.push(o); });
+    for (const j of joints) {
+      const sets = new Map(); for (const o of j.children) if (o.isMesh && o !== hair && o !== fringe && !o.children.length) { const k = o.material.uuid + lists.map(l => +l.includes(o)).join(''); if (!sets.has(k)) sets.set(k, []); sets.get(k).push(o); }
+      for (const ps of sets.values()) {
+        if (ps.length < 2) continue;
+        const m = new THREE.Mesh(mergeGeometries(ps.map(o => { o.updateMatrix(); const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const n in g.attributes) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n); return g.applyMatrix4(o.matrix); })), ps[0].material);
+        m.castShadow = m.receiveShadow = true; for (const l of lists) if (l.includes(ps[0])) l.push(m);
+        for (const o of ps) { j.remove(o); for (const l of [...lists, all]) { const i = l.indexOf(o); if (i >= 0) l.splice(i, 1); } } j.add(m); all.push(m);
+      }
+    }
+  }
   // an armful of sticks, held against the chest
   const bundle = new THREE.Group(); bundle.position.set(0, .12, .24); sp2.add(bundle);
   const bm = M(0x6a4b33), bsticks = [];

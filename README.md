@@ -9,7 +9,8 @@ A small, good-looking lake you drive a boat around. No rush, just water. Built w
 - The boat (a 12 m fishing trawler with a calm angler on the aft deck) floats on the waves, banks into turns and can't leave the water
 - Procedural sound: motor hum, lapping water, hull slaps, wind, songbirds, a koel and insects
 - A yoga mat on the home jetty: sit down and Sukoon opens, a full-screen place to just sit quietly by the lake (`www/yoga/`)
-- Graphics presets Low, Medium, High and Ultra, plus custom settings (resolution, reflections, refraction, shadows, wave detail, forest density, glow, clouds, anti-aliasing, FPS counter)
+- Runs on phones, tablets and PCs: the first start times your device and picks a quality level (Settings → **Auto** does it again), far-away things are drawn simpler, and frame rate can be set to save battery, smooth or max
+- Graphics presets Lite, Low, Medium, High and Ultra, a separate World detail level, plus custom settings (resolution, reflections, refraction, shadows, wave detail, forest density, glow, clouds, anti-aliasing, FPS counter)
 
 ### Helm view
 Tap **helm view** (or press **V**) to stand at the bow behind a wooden ship's wheel with a brass compass. Drag across the lower part of the screen to turn the wheel (it eases back to centre on its own) and drag higher up to look around. Pick **stop**, **slow** or **steady** to set the throttle and just steer. The horizon stays level while the boat rolls under you. Tap **chase view** to go back.

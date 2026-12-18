@@ -10,5 +10,6 @@
 - `ui/`: `context-button.js` (the one action button)
 - `data/`: `species.js` (wildlife for the binoculars and journal)
 - `modes/`, `activities/`: new modes and rituals land here, one file each, from phase 1 on
+- `core/device.js`: first guess at what a device can draw, the timing test behind Auto, and even frame pacing
 - `core/perf.js`: frame-speed helpers (tiles and groves skipped when out of view, auto sharpness)
 - `activities/yoga.js`: the mat on the jetty; opens `www/yoga/index.html` (Sukoon, one self-contained file) and pauses Cove while it is open

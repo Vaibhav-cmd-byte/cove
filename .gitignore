@@ -6,3 +6,4 @@ ios/
 *.ipa
 Payload/
 build/
+dist/

@@ -109,7 +109,7 @@ body.bino #ctx,body.zen #ctx{display:none}
 </style>
 <button id="ctx" type="button" hidden><span></span></button>
 <div id="choice" hidden></div>
-<div id="radioPanel" hidden role="dialog" aria-label="radio">
+<!--radio--><div id="radioPanel" hidden role="dialog" aria-label="radio">
   <header><h2>radio</h2><span id="rStat">off</span><button id="rClose" type="button">close</button></header>
   <div id="rStations" role="group" aria-label="stations"></div>
   <input id="rUrl" type="url" inputmode="url" placeholder="or paste a youtube or audio link" autocomplete="off" spellcheck="false">
@@ -117,7 +117,7 @@ body.bino #ctx,body.zen #ctx{display:none}
   <div class="row2"><button id="rPlay" type="button">play</button><button id="rOff" type="button">off</button><label for="rVol" style="font-size:13px;color:#f3d79a">vol</label><input id="rVol" type="range" min="0" max="100" step="1" value="70"></div>
   <button id="rAct" type="button" hidden></button>
   <p id="rNote">stations play from the radio with nothing on screen. youtube shows its player here, so it pauses when you close this.</p>
-</div>
+</div><!--/radio-->
 
 <style>
 #notice{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(520px,54vw);padding:9px 16px;border-radius:16px;background:rgba(12,22,26,.62);border:1px solid rgba(255,255,255,.16);color:var(--ink);font-size:13px;line-height:1.35;text-align:center;z-index:7;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);pointer-events:none}
@@ -222,6 +222,12 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 <div id="err"></div>
 
 <script>
+// no 3D on this device or browser: say so plainly instead of "loading…" forever
+(()=>{let gl=null;try{const c=document.createElement('canvas');gl=c.getContext('webgl2')||c.getContext('webgl')}catch(e){}
+ if(gl){gl.getExtension('WEBGL_lose_context')?.loseContext();return}
+ document.getElementById('go').style.display='none';document.getElementById('golabel').textContent='the lake can\'t load here';
+ document.getElementById('keys').textContent='your browser can\'t show 3d right now. close other tabs and reload, try chrome, edge or firefox, or turn on "graphics acceleration" in your browser settings.';
+ document.getElementById('err').style.display='none'})();
 addEventListener('error',e=>{document.getElementById('err').textContent='Error: '+(e.message||e)});
 addEventListener('unhandledrejection',e=>{document.getElementById('err').textContent='Error: '+(e.reason&&e.reason.message||e.reason)});
 </script>

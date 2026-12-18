@@ -127,7 +127,7 @@ export function createSwimming(ctx) {
     },
     exit() {
       avatar.root.visible = true; avatar.setSwim(null); avatar.root.quaternion.identity(); for (const id of ['float', 'climb', 'dive', 'up']) contextButton.withdraw(id); under = false; showRing();
-      document.body.classList.remove('swim'); camera.near = .3; camera.updateProjectionMatrix();
+      document.body.classList.remove('swim', 'walk'); camera.near = .3; camera.updateProjectionMatrix();
     },
     toggleView() { view = (view + 1) % VIEWS.length; try { localStorage.setItem('cove.swimView', VIEWS[view]); } catch (e) {} btn(); idle = 0; },
     lookBy(dx, dy) { camYaw -= dx * .006; looked = true; if (under) uwPitch = Math.max(-1.25, Math.min(1.3, uwPitch + dy * .004)); else camPitch = Math.max(-.05, Math.min(.9, camPitch + dy * .004)); idle = 0; },

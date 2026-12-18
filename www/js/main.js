@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1200,7 +1201,7 @@ const raysShader = {
   float fall=1.-smoothstep(0.,.9,length((vUv-uSunUv)*vec2(1.6,1.)));
   gl_FragColor=vec4(base.rgb+uCol*acc*.1*uAmt*fall,base.a);}`
 };
-let composer, bloom = null, builtAA = -1, gradePass = null, raysPass = null;
+let composer, bloom = null, builtAA = -1, gradePass = null, raysPass = null, fxaa = null;
 function makeComposer() {
   if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: S.aa ? 4 : 0 }); rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);   // the diving view reads how far away things are
@@ -1209,7 +1210,9 @@ function makeComposer() {
   composer.addPass(new RenderPass(scene, camera)); composer.addPass(dv.pass);
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), curP ? .3 + curP.night * .15 : .3, .55, .92); composer.addPass(bloom);
   raysPass = new ShaderPass(raysShader); composer.addPass(raysPass);
-  composer.addPass(new OutputPass()); gradePass = new ShaderPass(gradeShader); composer.addPass(gradePass);
+  composer.addPass(new OutputPass());
+  fxaa = null; if (!S.aa) { fxaa = new ShaderPass(FXAAShader); composer.addPass(fxaa); }   // the light levels have no multisampling: one cheap pass takes the stair-steps off
+  gradePass = new ShaderPass(gradeShader); composer.addPass(gradePass);
   if (curP) applyP(curP);
   builtAA = S.aa;
 }
@@ -1220,8 +1223,8 @@ const dyn = createDynRes(() => apply(), { max: touch ? 1.25 : 1 });
 let gfxKey = '';
 function apply() {
   if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
-  // phones get a lower pixel-ratio ceiling per preset: smooth beats sharp
-  const cap = touch ? ({ lite: .6, low: .75, medium: 1, high: 1.25, ultra: 1.5 }[S.preset] || 1) : 2;
+  // phones get a lower pixel-ratio ceiling per preset. This is where sharpness starts; "keep it smooth" eases it down on phones that can't hold it
+  const cap = touch ? ({ lite: .9, low: 1.15, medium: 1.5, high: 1.75, ultra: 2 }[S.preset] || 1.5) : 2;
   const budget = Math.sqrt((PIXELS[S.preset] || 2.6) * 1e6 / (innerWidth * innerHeight));   // a 4K screen or a big tablet doesn't have to fill every pixel
   const dpr = Math.max(Math.min(.5, budget), Math.min(Math.min(devicePixelRatio, 2, cap / Math.max(S.res, .01)) * S.res, budget) * (S.dyn ? dyn.k : 1));
   const key = [dpr.toFixed(3), S.aa, innerWidth, innerHeight, S.refl, S.refr].join('|');
@@ -1230,7 +1233,7 @@ function apply() {
     renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.zoom = Math.max(.8, Math.min(1, .8 + (camera.aspect - .5) * .5)); camera.updateProjectionMatrix();   // held upright: step back a little, so the lake still fits
-    renderer.getDrawingBufferSize(resU);
+    renderer.getDrawingBufferSize(resU); if (fxaa) fxaa.uniforms.resolution.value.set(1 / resU.x, 1 / resU.y);
     const rs = S.refl || .25; reflRT.setSize(Math.max(64, resU.x * rs | 0), Math.max(64, resU.y * rs | 0));
     const fs = { .5: .72, 1: 1 }[S.refr] || S.refr || .25; refrRT.setSize(Math.max(64, resU.x * fs | 0), Math.max(64, resU.y * fs | 0)); wMat.uniforms.uRefrT.value.set(.5 / refrRT.width, .5 / refrRT.height);
   }
@@ -1575,8 +1578,9 @@ function setTier(tier, note) {
 function tuneUp() {
   const gl = renderer.getContext(); let i = TIERS.indexOf(device.tier);
   const at = n => { dyn.reset(); Object.assign(S, PRESETS[TIERS[n]], { preset: TIERS[n] }); apply(); return timeFrames(gl, drawOnce); };
+  const slow = touch ? 21 : 15;   // a phone can still give up half its pixels on the fly, so a little over is fine
   let ms = at(i);
-  if (ms > 15) while (i > 0 && ms > 15) ms = at(--i);
+  if (ms > slow) while (i > 0 && ms > slow) ms = at(--i);
   else if (ms < 5 && i < TIERS.length - (touch ? 2 : 1)) { const up = at(i + 1); if (up < 10) i++; else at(i); }   // phones go up to High by themselves; Ultra is yours to choose
   try { localStorage.setItem('cove.tier', S.preset); } catch (e) {}
   aqLocked = true; aqSamples = []; aqCool = 4; window.__tune = { gpu: device.gpu, tier: S.preset, ms };

@@ -19,7 +19,9 @@ import { createDocks } from './activities/dock.js';
 import { createHomeCamp } from './activities/home-camp.js';
 import { createSitting } from './modes/sitting.js';
 import { createSwimming } from './modes/swimming.js';
-import { createDivingView, CFG as DIVE } from './world/diving-view.js';
+import { createDivingView, CFG as DIVE, DU, DIVE_GLSL } from './world/diving-view.js';
+import { createDiveGarden } from './world/dive-garden.js';
+import { createSwimArms } from './player/swim-arms.js';
 import { createCampfire } from './activities/campfire.js';
 import { createFirewood } from './activities/firewood.js';
 import { createBrew } from './activities/brew.js';
@@ -165,11 +167,24 @@ let bedAt;   // the ground exactly as it is drawn (cheaper than H, and nothing f
 }
 const tMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 });
 tMat.onBeforeCompile = s => {
-  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU; s.uniforms.uNight = nightU; s.uniforms.uFill = fillU;
+  s.uniforms.uTime = timeU; s.uniforms.uBedTint = bedTintU; s.uniforms.uNight = nightU; s.uniforms.uFill = fillU; Object.assign(s.uniforms, DU);
   s.vertexShader = 'varying vec3 vW;varying float vNy;\n' + s.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;vNy=normal.y;');
   s.fragmentShader = `varying vec3 vW;varying float vNy;uniform float uTime,uBedTint,uNight,uFill;${GLSL_NOISE}
 ${CAUSTICS}
+${DIVE_GLSL}
+// the bed up close, with your eyes under water: rippled sand, rounded pebbles in fields, a little green on top
+vec3 diveBed(vec3 w,vec3 n,vec3 base){
+ float dist=length(w-cameraPosition),near=1.-smoothstep(10.,20.,dist),g1=vn(w.xz*.9),g2=vn(w.xz*4.),g3=vn(w.xz*13.),g4=vn(w.xz*41.);
+ vec3 a=base*vec3(1.12,1.,.86)*(.62+.34*g1+.22*g2+.20*g3*near);float rock=smoothstep(.85,.62,n.y),ph=w.x*5.+w.z*12.+5.*vn(w.xz*1.4)+2.*g2,rip=sin(ph)*near*(1.-rock);
+ a*=1.+.10*rip;vec3 b=vec3(5.,0.,12.)*cos(ph)*.016*near*(1.-rock)+vec3(g4-.5,0.,vn(w.xz*41.+19.)-.5)*.22*near+vec3(g2-.5,0.,vn(w.xz*4.+11.)-.5)*.30;
+ float field=smoothstep(.46,.66,vn(w.xz*.33+3.)*.65+vn(w.xz*1.3+7.)*.35)*near*(1.-rock);float ao=1.;
+ if(field>.01)for(int l=0;l<2;l++){float sc=l==0?4.2:9.5;vec2 q=w.xz*sc+float(l)*5.3,ci=floor(q),cf=fract(q);float f1=9.;vec2 id=ci,off=vec2(0.);
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 g=vec2(float(i),float(j)),h=vec2(hs(ci+g),hs(ci+g+37.)),r=g+h*.8+.1-cf;r*=vec2(.85+.4*h.x,.85+.4*h.y);float dd=length(r);if(dd<f1){f1=dd;id=ci+g;off=r;}}
+  float h=hs(id+7.),R=.30+.22*hs(id+3.),on=step(l==0?.45:.25,hs(id+19.))*field,in1=smoothstep(R,R-.07,f1)*on;
+  ao*=1.-.45*on*smoothstep(R+.16,R,f1)*(1.-in1);vec3 pc=mix(vec3(.17,.155,.12),vec3(.46,.41,.31),h*h)*(.75+.5*g3);a=mix(a,pc,in1);b=mix(b,vec3(-off.x,0.,-off.y)/R*1.15,in1);}
+ a=mix(a,vec3(.095,.135,.035)*(.7+.6*g3),smoothstep(.50,.74,vn(w.xz*.55+9.)*.6+g2*.4)*.55);
+ return diveLight(w,normalize(n+b),a,0.,ao,.03);}
 ` + s.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
   float dfade=exp(-length(vW-cameraPosition)*.006);
@@ -177,7 +192,7 @@ ${CAUSTICS}
   diffuseColor.rgb*=.82+.25*n1+dfade*(.18*n2+.12*n3-.15);
   float rk=smoothstep(.85,.62,vNy);
   diffuseColor.rgb*=1.-rk*(.12+.12*sin(vW.y*1.6+n1*5.));
-  if(vW.y<-.5){float near=1.-smoothstep(45.,85.,length(vW-cameraPosition));
+  if(vW.y<-.5&&uDive<.5){float near=1.-smoothstep(45.,85.,length(vW-cameraPosition));
    float rip=sin(vW.x*2.1+vW.z*1.2+n1*9.+n2*1.5);diffuseColor.rgb*=1.+.07*rip*near*(1.-rk);
    float field=smoothstep(.48,.72,vn(vW.xz*.07+3.))*smoothstep(-.5,-1.5,vW.y)*near*(1.-rk);
    if(field>.01){vec2 q=vW.xz*2.9+n2*.35,ci=floor(q),cf=fract(q);float f1=9.,f2=9.;vec2 id=ci;
@@ -188,8 +203,9 @@ ${CAUSTICS}
   diffuseColor.rgb*=1.-.35*wetK;`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor*=1.-.62*wetK;')
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  if(vW.y<0.){float dep=-vW.y;totalEmissiveRadiance+=bedLight(vW,diffuseColor.rgb,uTime,uNight,uFill);
-  vec3 tn=mix(vec3(1.),vec3(.30,.74,.90),smoothstep(0.,6.,dep)*uBedTint);diffuseColor.rgb*=tn;totalEmissiveRadiance*=tn;}`);
+  if(vW.y<0.&&uDive<.5){float dep=-vW.y;totalEmissiveRadiance+=bedLight(vW,diffuseColor.rgb,uTime,uNight,uFill);
+  vec3 tn=mix(vec3(1.),vec3(.30,.74,.90),smoothstep(0.,6.,dep)*uBedTint);diffuseColor.rgb*=tn;totalEmissiveRadiance*=tn;}`)
+    .replace('#include <opaque_fragment>', 'if(uDive>.5&&vW.y<.3)outgoingLight=diveBed(vW,normalize((vec4(normal,0.)*viewMatrix).xyz),vColor.rgb);\n#include <opaque_fragment>');
 };
 const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
@@ -913,7 +929,7 @@ const wMat = new THREE.ShaderMaterial({
   uniforms: {
     uTime: timeU, uDepth: { value: depthTex }, uSim: { value: null }, uRefl: { value: reflRT.texture }, uRefr: { value: refrRT.texture }, uRefrZ: { value: refrRT.depthTexture }, uNF: { value: new THREE.Vector2(.3, 6000) }, uNight: nightU, uRefrT: { value: new THREE.Vector2() }, uRes: { value: resU },
     uMVP: { value: mirrorVP }, uWaves: { value: WAVES }, uSun: { value: SUN }, uSunCol: { value: SUNC }, uFog: { value: HOR }, uZen: { value: ZEN },
-    uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uFireL: fireLU, uLanL: lanLU, uReflOn: { value: 1 }, uDetail: { value: 7 }, uUnder: { value: 0 }, uUWCol: { value: new THREE.Color() }
+    uFogD: { value: .0023 }, uBoat: { value: boatU }, uRain: rainU, uBio: bioU, uFireL: fireLU, uLanL: lanLU, uReflOn: { value: 1 }, uDetail: { value: 7 }, uUnder: { value: 0 }, uUWCol: { value: new THREE.Color() }, uUWSun: DU.uSunL
   },
   vertexShader: `uniform float uTime;uniform sampler2D uDepth,uSim;uniform vec4 uWaves[4];
   varying vec3 vW;varying float vD,vH,vFade;
@@ -922,7 +938,7 @@ const wMat = new THREE.ShaderMaterial({
   vec3 o=vec3(0.);for(int i=0;i<4;i++){vec4 v=uWaves[i];float k=6.2831853/v.w,c=sqrt(9.8/k),f=k*(dot(v.xy,w.xz)-c*uTime);o.y+=v.z*fade*sin(f);o.xz+=.6*v.z*fade*v.xy*cos(f);}
   vec2 su=w.xz/${SS.toFixed(1)}+.5;if(su.x>0.&&su.x<1.&&su.y>0.&&su.y<1.)o.y+=texture2D(uSim,su).r;
   w+=o;vW=w;vD=d;vH=o.y;vFade=fade;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader: `uniform vec3 uUWCol;uniform float uUnder;uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform highp sampler2D uRefrZ;uniform float uNight;uniform vec2 uRes,uNF,uRefrT;uniform mat4 uMVP;uniform vec4 uWaves[4];
+  fragmentShader: `uniform vec3 uUWCol,uUWSun;uniform float uUnder;uniform vec4 uFireL,uLanL;uniform float uTime,uFogD,uReflOn,uDetail,uBio,uRain;uniform sampler2D uSim,uRefl,uRefr;uniform highp sampler2D uRefrZ;uniform float uNight;uniform vec2 uRes,uNF,uRefrT;uniform mat4 uMVP;uniform vec4 uWaves[4];
   uniform vec3 uSun,uSunCol,uFog,uZen;uniform vec4 uBoat;
   varying vec3 vW;varying float vD,vH,vFade;${GLSL_NOISE}
   float eyeZ(vec2 u){return uNF.x*uNF.y/(uNF.y-(uNF.y-uNF.x)*texture2D(uRefrZ,u).r);}
@@ -943,17 +959,21 @@ const wMat = new THREE.ShaderMaterial({
    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 c=floor(rp)+vec2(float(i),float(j));float h=hs(c);vec2 ctr=c+vec2(fract(h*13.7),fract(h*71.3));
     float tt=fract(uTime*.85+h*17.);float r=tt*.8;vec2 dv=rp-ctr;float dl=length(dv);gr+=dv/(dl+.001)*exp(-pow((dl-r)*12.,2.))*(1.-tt)*cos((dl-r)*30.);}
    g+=gr*uRain*.5*(1.-dist/90.);}
+  if(uUnder>.5){float k=1./(1.+dist*.05);   // seen from below the small ripples matter most: they break up the window and the mirror
+   for(int i=0;i<10;i++){float a=float(i)*2.1+.9;vec2 D=vec2(cos(a),sin(a));float q=2.6+float(i)*2.3;g+=(.088-.0035*float(i))*k*cos(q*dot(D,vW.xz)-sqrt(9.8*q)*uTime*.7+float(i)*2.3+1.6*vn(vW.xz*.6+float(i)*3.))*D;}g*=1.35;}
   vec3 N=normalize(vec3(-g.x,1.,-g.y));
   if(uUnder>.5){   // the surface seen from below: a bright round window of sky straight up (Snell's window), a mirror of the deep outside it
    vec3 Nd=-N;float ci=max(dot(Nd,V),0.);float sinI=sqrt(1.-ci*ci);
-   float win=smoothstep(.77,.73,sinI);   // the edge of the window, about 49 degrees from straight up
-   vec3 T=refract(-V,-Nd,.75);vec3 skyT=mix(uFog,uZen,pow(clamp(T.y,0.,1.),.45))*1.15;
-   float sunS=max(dot(T,uSun),0.);skyT+=uSunCol*(pow(sunS,120.)*6.+pow(sunS,8.)*.35)*(1.-uNight*.85);
-   vec3 inside=skyT*(.55+.45*ci)*(1.-uBio*.3);
-   vec3 outside=uUWCol*(.7+.6*clamp(length(g)*2.,0.,1.));   // total internal reflection: the dim water below, rippling
-   vec3 c=mix(outside,inside,win);c+=uUWCol*.25*smoothstep(.70,.74,sinI)*smoothstep(.79,.74,sinI);   // a soft rim at the window's edge
+   // exact mirror strength from below: past about 49 degrees the surface reflects everything
+   float k2=1.-1.7778*sinI*sinI,Fr=1.;vec3 skyT=vec3(0.);
+   if(k2>0.){float ct=sqrt(k2),rs=(1.3333*ci-ct)/(1.3333*ci+ct),rp=(1.3333*ct-ci)/(1.3333*ct+ci);Fr=.5*(rs*rs+rp*rp);
+    vec3 T=normalize(-V*1.3333-Nd*(1.3333*ci-ct)*-1.);T.y=max(T.y,0.);
+    skyT=mix(uFog,uZen,pow(T.y,.45))*1.55;float tl=.10+.09*vn(vec2(atan(T.x,T.z)*9.,2.))+.05*vn(vec2(atan(T.x,T.z)*31.,5.));skyT=mix(skyT*vec3(.10,.16,.07),skyT,smoothstep(tl,tl+.03,T.y));   // the far shore squeezed around the rim
+    float sunS=max(dot(T,uSun),0.);skyT+=uSunCol*(pow(sunS,260.)*22.+pow(sunS,14.)*1.1)*(1.-uNight*.9);}
+   vec3 Rf=reflect(-V,Nd);Rf.y=-abs(Rf.y);
+   vec3 deep=uUWCol*(.25+.95*clamp(1.+Rf.y*1.9,0.,1.))+vec3(.026,.040,.022)*uUWSun*clamp(-Rf.y*2.4-.35,0.,1.);   // the sunlit bed, mirrored in the ripples
+   vec3 c=mix(skyT,deep,Fr);
    if(uBio>.01)c+=vec3(.12,.85,1.)*foamW*uBio*1.5;
-   c=mix(c,uUWCol,1.-exp(-dist*.05));
    gl_FragColor=vec4(c,1.);return;}
   float cosT=max(dot(N,V),0.);float fres=.02+.98*pow(1.-cosT,5.);
   vec3 R=reflect(-V,N);
@@ -1106,7 +1126,7 @@ const SPN = 500, spPos = new Float32Array(SPN * 3).fill(-999), spVel = new Float
 const spGeo = new THREE.BufferGeometry(); spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3));
 const spray = new THREE.Points(spGeo, new THREE.PointsMaterial({ map: dotTex, color: 0xeef6f5, size: .22, transparent: true, opacity: .75, depthWrite: false }));
 spray.frustumCulled = false; scene.add(spray); let spI = 0;
-const dv = createDivingView({ scene, camera, dotTex, timeU, sunDir: SUN, sunCol: SUNC });
+const dv = createDivingView({ renderer, camera, dotTex, timeU, sunDir: SUN }), garden = createDiveGarden({ scene, bedAt, timeU }), swimArms = createSwimArms({ scene, camera, timeU });
 let uwWas = false; window.__dv = dv; window.__S = () => S; window.__apply = () => apply();
 
 // ================= post processing =================
@@ -1118,8 +1138,8 @@ const gradeShader = {
   void main(){vec2 uv=vUv;
   if(uUW>0.)uv+=uUW*vec2(sin(uv.y*22.+uTime*1.3),cos(uv.x*17.+uTime*1.1))*.0016;   // the soft swim of light under water
   vec3 c=texture2D(tDiffuse,uv).rgb;
-  if(uUW>0.){float l0=dot(c,vec3(.3,.55,.15));c=mix(c,c*vec3(.62,.93,1.02)+uUWCol*.08,uUW);c*=1.-uUW*uUWDeep*.5;
-   float r=length((uv-.5)*vec2(1.3,1.));c*=1.-uUW*smoothstep(.35,1.,r)*(.35+(1.-uBreath)*.55);}
+  if(uUW>0.){float l0=dot(c,vec3(.3,.55,.15));c*=1.-uUW*uUWDeep*.15;c=mix(c,mix(c,c*c*(3.-2.*c),.20),uUW);{float lu=dot(c,vec3(.3,.55,.15));c=mix(c,mix(vec3(lu),c,.86),uUW);}
+   float r=length((uv-.5)*vec2(1.3,1.));c*=1.-uUW*smoothstep(.45,1.1,r)*(.16+(1.-uBreath)*.6);}
   c=c*uGain+uLift*(1.-c);float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,uSat);c=(c-.5)*1.04+.5;
   c*=mix(1.,.8,smoothstep(.5,1.2,length((vUv-.5)*vec2(1.3,1.))*1.4));
   c+=(h(vUv*vec2(1731.,977.)+fract(uTime*7.3))-.5)*uGrain*(1.-l*.6);
@@ -1139,9 +1159,10 @@ const raysShader = {
 let composer, bloom = null, builtAA = -1, gradePass = null, raysPass = null;
 function makeComposer() {
   if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: S.aa ? 4 : 0 });
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: S.aa ? 4 : 0 }); rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);   // the diving view reads how far away things are
   composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.renderTarget2.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);   // its own: a cloned one shares the same GPU texture, and drawing while reading it goes black without anti-aliasing
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(dv.pass);
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), curP ? .3 + curP.night * .15 : .3, .55, .92); composer.addPass(bloom);
   raysPass = new ShaderPass(raysShader); composer.addPass(raysPass);
   composer.addPass(new OutputPass()); gradePass = new ShaderPass(gradeShader); composer.addPass(gradePass);
@@ -1568,7 +1589,7 @@ modes.register('sailing', {
   update: (dt, t) => { me.x = st.x; me.z = st.z; const sp = step(dt, t); camOverride(); return sp; },
 });
 const swim = createSwimming({ camera, avatar, docks, keys, tj, sound, contextButton, H, toast, breathOut: (p, n) => dv.breatheOut(p, n), BREATH: DIVE.breathSecs, ripple: (x, z, s2, r) => taps.push({ x, z, s: s2, r }),
-  getBoat: () => (st.moored || st.dock) ? { x: st.x, z: st.z, hd: st.hd } : null, onExit: swimExit });
+  getBoat: () => (st.moored || st.dock) ? { x: st.x, z: st.z, hd: st.hd } : null, onExit: swimExit, floorAt: (x, z, h) => garden.floorAt(x, z, h) });
 modes.register('swimming', {
   enter(from, o) { crew.visible = false; avatar.root.traverse(c => c.layers.enable(UNDER)); swim.enter(from, o); },   // seen through the water too
   exit() { swim.exit(); avatar.root.traverse(c => c.layers.disable(UNDER)); },
@@ -1634,7 +1655,9 @@ function frame() {
   const every = S.preset === 'ultra' || frameN < 4, mirrorNow = true, shadowNow = every || frameN % 2 === 1; frameN++;
   // ---- eyes under the surface? then the lake becomes the sky: water haze, no mirror, no looking-down pass ----
   const uw = camera.position.y < -.05;
-  dv.update(dt, t, { under: uw, mood: S.mood, night: curP ? curP.night : 0, depth: -camera.position.y, tier: S.preset, fog: scene.fog });
+  dv.update(dt, t, { under: uw, mood: S.mood, night: curP ? curP.night : 0, tier: S.preset, fog: scene.fog });
+  garden.update(uw, camera.position.x, camera.position.z, S.trees);
+  swimArms.update(uw && modes.name === 'swimming' && swim.firstPerson, dt, t, avatar.swimPhase, swim.speed);
   if (uw !== uwWas) {
     uwWas = uw; wMat.side = uw ? THREE.BackSide : THREE.FrontSide; wMat.uniforms.uUnder.value = uw ? 1 : 0; skyMesh.visible = !uw;
     scene.background = uw ? dv.color : null; sound.setUnder && sound.setUnder(uw, DIVE.muffle);
@@ -1686,7 +1709,7 @@ function prewarm() {
   try {
     renderer.compile(scene, camera);
     renderer.clippingPlanes = clip; renderer.compile(scene, mirrorCam); renderer.clippingPlanes = [];   // reflection pass variants
-    composer.render();
+    dv.prewarm(() => composer.render());
   } catch (e) { console.warn('prewarm', e); }
   for (const o of hidden) o.visible = false; scene.fog.density = keepFog;
 }

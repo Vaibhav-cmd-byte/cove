@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, noise } from './terrain-height.js';
 import { splitInstances } from '../core/perf.js';
+import { DU, DIVE_GLSL, DIVE_NOISE, MOSSY } from './diving-view.js';
 
 export const UNDER = 2;
 
@@ -21,18 +22,22 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
   const add = m => { m.layers.set(UNDER); scene.add(m); all.push(m); return m; };
 
   // a light material that catches the same dancing light as the lake bed
-  function lit(key, opts, vert = '', glow = '0.') {
+  // dive: extra code for when your eyes are under water too (change colour `a`, normal `n`, light-through `tr`, shine `gl`)
+  function lit(key, opts, vert = '', glow = '0.', dive = '') {
     const m = new THREE.MeshLambertMaterial(opts);
     m.customProgramCacheKey = () => 'uw-' + key;
     m.onBeforeCompile = s => {
-      s.uniforms.uTime = timeU; s.uniforms.uNight = nightU; s.uniforms.uFill = fillU; s.uniforms.uTint = tintU;
-      s.vertexShader = 'uniform float uTime;varying vec3 vW;\n' + (key === 'fish' ? 'attribute float aPh;\n' : '') + s.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert)
+      s.uniforms.uTime = timeU; s.uniforms.uNight = nightU; s.uniforms.uFill = fillU; s.uniforms.uTint = tintU; Object.assign(s.uniforms, DU);
+      s.vertexShader = 'uniform float uTime;varying vec3 vW,vL;\n' + (key === 'fish' ? 'attribute float aPh;\n' : '') + s.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=position;\n' + vert)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = 'uniform float uTime,uNight,uFill,uTint;varying vec3 vW;\n' + CAUSTICS + s.fragmentShader
+      s.fragmentShader = 'uniform float uTime,uNight,uFill,uTint;varying vec3 vW,vL;\n' + CAUSTICS + DIVE_GLSL + DIVE_NOISE + MOSSY + s.fragmentShader
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance+=bedLight(vW,diffuseColor.rgb,uTime,uNight,uFill)+diffuseColor.rgb*vec3(.35,.9,1.)*uNight*${glow};
-        {vec3 tn=mix(vec3(1.),vec3(.30,.74,.90),smoothstep(0.,6.,-vW.y)*uTint);diffuseColor.rgb*=tn;totalEmissiveRadiance*=tn;}`);
+        if(uDive<.5)totalEmissiveRadiance+=bedLight(vW,diffuseColor.rgb,uTime,uNight,uFill)+diffuseColor.rgb*vec3(.35,.9,1.)*uNight*${glow};
+        {vec3 tn=mix(vec3(1.),vec3(.30,.74,.90),smoothstep(0.,6.,-vW.y)*uTint);diffuseColor.rgb*=tn;totalEmissiveRadiance*=tn;}`)
+        .replace('#include <opaque_fragment>', `if(uDive>.5){vec3 n=normalize((vec4(normal,0.)*viewMatrix).xyz),a=vColor.rgb;float tr=0.,ao=1.,gl=.04;${dive}
+          outgoingLight=diveLight(vW,n,a,tr,ao,gl)+a*vec3(.35,.9,1.)*uNight*${glow}*.5;}
+          #include <opaque_fragment>`);
     };
     return m;
   }
@@ -50,7 +55,7 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
       const nn = g.attributes.normal; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.y *= 2.1; v.normalize(); nn.setXYZ(i, v.x, v.y, v.z); }
       return g;
     };
-    const mat = lit('stone', {});
+    const mat = lit('stone', {}, '', '0.', 'a*=vec3(1.05,.95,.78);mossy(vW,n,a,.95);ao=mix(.3,1.,smoothstep(-.2,.35,vL.y));');
     // pebbles and stones use a lighter shape (80 triangles); only the big boulders get the rounder one (320)
     const bould = new THREE.InstancedMesh(geo(7, 2), mat, 260); let nb = 0;
     for (let k = 0; k < 3; k++) {
@@ -81,7 +86,7 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
     for (const [x, a, l] of [[.18, .9, .7], [-.25, -1.1, .55], [.05, 2.4, .45]]) {
       const b = new THREE.CylinderGeometry(.04, .08, l, 6, 1, true).translate(0, l / 2, 0).rotateZ(-.5).rotateY(a).translate(x, .12, 0); parts.push(b);
     }
-    const g = mergeGeometries(parts), N = 70, m = new THREE.InstancedMesh(g, lit('log', {}), N); let n = 0;
+    const g = mergeGeometries(parts), N = 70, m = new THREE.InstancedMesh(g, lit('log', {}, '', '0.', 'mossy(vec3(vW.x*.9,vW.y*1.6,vW.z*.9),n,a,.9);ao=mix(.35,1.,smoothstep(-.25,.2,vL.y));'), N); let n = 0;
     for (let i = 0; i < 20000 && n < N; i++) {
       const x = (r() - .5) * 540, z = (r() - .5) * 540, h = bedAt(x, z); if (h > -2.4 || h < -14) continue;
       if (fbm(x * .015 + 11, z * .015 - 7, 2) < .12) continue;
@@ -103,7 +108,7 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
     }
     const g = mergeGeometries(blades), nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 1, 0);
     const N = 1500, m = new THREE.InstancedMesh(g, lit('weed', { side: THREE.DoubleSide }, `
-      {vec3 ip=instanceMatrix[3].xyz;float k=position.y*position.y;transformed.x+=sin(uTime*.9+ip.x*.4+position.y*1.6)*.22*k;transformed.z+=cos(uTime*.7+ip.z*.35+position.y*1.3)*.18*k;}`), N);
+      {vec3 ip=instanceMatrix[3].xyz;float k=position.y*position.y;transformed.x+=sin(uTime*.9+ip.x*.4+position.y*1.6)*.22*k;transformed.z+=cos(uTime*.7+ip.z*.35+position.y*1.3)*.18*k;}`, '0.', 'tr=.9;ao=mix(.4,1.,smoothstep(0.,.4,vL.y));a*=.6+.8*vL.y;gl=.08;'), N);
     let n = 0;
     for (let i = 0; i < 30000 && n < N; i++) {
       const x = (r() - .5) * 560, z = (r() - .5) * 560, h = bedAt(x, z); if (h > -2 || h < -10 || fbm(x * .03 - 20, z * .03 + 9, 2) < .17) continue;
@@ -140,7 +145,13 @@ export function createUnderwater({ scene, bedAt, timeU, nightU, fillU, tintU }) 
   ];
   const NF = KINDS.reduce((a, k) => a + k[0], 0), aPh = new THREE.InstancedBufferAttribute(new Float32Array(NF), 1).setUsage(THREE.DynamicDrawUsage); fishG.setAttribute('aPh', aPh);
   const FM = new THREE.InstancedMesh(fishG, lit('fish', { vertexColors: true, side: THREE.DoubleSide }, `
-    {float tl=smoothstep(.35,-.5,position.z);transformed.x+=sin(aPh+position.z*5.)*.11*tl*tl+sin(aPh+1.)*.012;}`, '.22'), NF);
+    {float tl=smoothstep(.35,-.5,position.z);transformed.x+=sin(aPh+position.z*5.)*.11*tl*tl+sin(aPh+1.)*.012;}`, '.22', `
+    float warm=vColor.b/max(vColor.r,.01),sd=smoothstep(.02,.11,vL.y),bd=smoothstep(-.02,-.10,vL.y);
+    a=mix(a*1.25,a*vec3(.28,.36,.22),sd);a=mix(a,vec3(.80,.80,.70),bd*.75);   // dark back, pale belly
+    if(warm>.5&&warm<.8&&vL.z>-.3&&vL.z<.3)a*=1.-.6*smoothstep(.15,.8,sin(vL.z*44.+sin(vL.y*30.)))*(1.-bd);   // perch bars
+    if(vL.z<-.33||abs(vL.y)>.155)a=mix(a,vec3(.60,.22,.06),warm<.8?.8:.15);   // fins
+    float eye=length(vec2(vL.z-.385,vL.y-.022));if(abs(vL.x)>.012){a=mix(a,vec3(.62,.52,.22),smoothstep(.026,.022,eye));a=mix(a,vec3(.01),smoothstep(.016,.012,eye));}
+    a*=.85+.3*d3(vL*vec3(60.,90.,90.));tr=.12;gl=.45;`), NF);
   FM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); FM.frustumCulled = false; add(FM);
   // each fish drops a soft shadow on the bed: the thing that makes the water look like glass
   const shG = new THREE.CircleGeometry(.5, 12).rotateX(-Math.PI / 2).scale(.34, 1, 1);

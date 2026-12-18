@@ -4,6 +4,7 @@
 // Animated procedurally: idle, walk, sit, carry, hold, sip, rod, and four swim strokes (breaststroke, crawl, glide, back float)
 // plus treading water. Faces +Z. Feet at the group's origin. About 1.76 m tall. Roughly 9k triangles.
 import * as THREE from 'three';
+import { DU, DIVE_GLSL } from '../world/diving-view.js';
 
 const V2 = THREE.Vector2;
 const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
@@ -29,10 +30,14 @@ export function createAvatar() {
   const waterTint = m => {
     m.customProgramCacheKey = () => 'avatar-water';
     m.onBeforeCompile = sh => {
-      sh.vertexShader = 'varying float vWy;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWy=(modelMatrix*vec4(transformed,1.)).y;');
-      sh.fragmentShader = 'varying float vWy;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        {float uk=smoothstep(0.,1.1,-vWy)*(cameraPosition.y<0.?.3:1.);   // seen from under water, the water itself does the tintingdiffuseColor.rgb*=mix(vec3(1.),vec3(.40,.76,.88),uk)*(1.-.22*uk);
-         totalEmissiveRadiance+=vec3(.9,.97,1.)*exp(-pow(vWy/.03,2.))*.16;}`);
+      Object.assign(sh.uniforms, DU);
+      sh.vertexShader = 'varying vec3 vWp;varying float vWy;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWp=(modelMatrix*vec4(transformed,1.)).xyz;vWy=vWp.y;');
+      sh.fragmentShader = 'varying vec3 vWp;varying float vWy;\n' + DIVE_GLSL + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {float uk=smoothstep(0.,1.1,-vWy)*(cameraPosition.y<0.?.3:1.);   // seen from under water, the water itself does the tinting
+         diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.76,.88),uk)*(1.-.22*uk);
+         totalEmissiveRadiance+=vec3(.9,.97,1.)*exp(-pow(vWy/.03,2.))*.16;}`)
+        .replace('#include <opaque_fragment>', `if(uDive>.5&&vWy<.05){vec3 dn=normalize((vec4(normal,0.)*viewMatrix).xyz);if(dot(dn,cameraPosition-vWp)<0.)dn=-dn;   // joint caps face inward\n         dSoft=2.5;outgoingLight=diveLight(vWp,dn,diffuse,.08,1.,.12);}
+        #include <opaque_fragment>`);
     };
     return m;
   };

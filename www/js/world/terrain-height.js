@@ -1,3 +1,4 @@
+// [roads] H now cuts a level bench for the lake road; Hraw is the original Cove ground.
 // The lake's shape: hashed value noise, fbm, and the terrain height function shared by meshes, collision and wildlife.
 export function hash(i, j) { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
 export function noise(x, y) {
@@ -47,7 +48,8 @@ export function trailAt(x, z) {
   }
   return { d: best, h, s, side };
 }
-export function H(x, z) {
+// Cove's ground with the hidden glen, before the lake road is cut into it
+export function Hraw(x, z) {
   let h = H0(x, z); const far = Math.hypot(x - C[0], z - C[1]); if (far > 90) return h;
   const [u, w] = SITE.toLocal(x, z), q = Math.min(far - 16, Math.hypot(Math.max(Math.abs(u) - 29, 0), Math.max(w - 29, -13 - w, 0)));   // how far outside the glen
   const ring = sstep(1, 10, q) * (1 - sstep(13, 33, q)) * sstep(-.3, 2.5, h); if (ring > 0) h = Math.max(h, h + (FLOOR + 10 + 3 * noise(x * .06, z * .06) - h) * ring);   // wooded hills all around it
@@ -56,3 +58,42 @@ export function H(x, z) {
 }
 // nothing big grows here: the trail, the glen and the cliff
 export const siteClear = (x, z) => { if (Math.hypot(x - C[0], z - C[1]) > 80) return false; const [u, w] = SITE.toLocal(x, z); return trailAt(x, z).d < 5.2 || Math.hypot(x - C[0], z - C[1]) < 18 || (Math.abs(u) < 33 && w > -16 && w < 33); };
+
+// ---- the lake road: the ground is levelled under it and eased back into the hill on both sides ----
+import { R as RR, Y as RY } from './road-data.js';
+const RN = RR.length, TAU = Math.PI * 2;
+const cub = (A, u) => { const i = Math.floor(u), f = u - i, a = A[(i - 1 + RN) % RN], b = A[i % RN], c = A[(i + 1) % RN], d = A[(i + 2) % RN]; return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))); };
+export const ROAD = { half: 3.3, flat: 9.5, park: { a: 2.045, w: 5.5 } };   // half the asphalt; level ground to each side; park: {a, w} = the angle and reach of the car park
+// the road at angle a (radians around the lake): centre, height, travel direction (towards larger a)
+export function roadAt(a, off = 0) {
+  const u = ((a / TAU) % 1 + 1) % 1 * RN, r = cub(RR, u), dr = (cub(RR, (u + .25) % RN) - cub(RR, (u - .25 + RN) % RN)) / (.5 / RN * TAU), c = Math.cos(a), s = Math.sin(a), l = Math.hypot(r, dr);
+  const tx = (dr * c - r * s) / l, tz = (dr * s + r * c) / l;
+  return { x: c * r + tz * off, z: s * r - tx * off, y: cub(RY, u), tx, tz, l };   // off: metres away from the lake
+}
+// where a point is relative to the road: d = metres from the centre line (positive = hill side), y = road height there
+const rd = { d: 1e9, y: 0, a: 0 };
+export function roadNear(x, z) {
+  const r = Math.hypot(x, z); if (r < 172 || r > 350) { rd.d = 1e9; return rd; }
+  const a = Math.atan2(z, x), u = ((a / TAU) + 1) % 1 * RN, q = cub(RR, u), dr = (cub(RR, (u + .25) % RN) - cub(RR, (u - .25 + RN) % RN)) / (.5 / RN * TAU);
+  rd.d = (r - q) * q / Math.hypot(q, dr); rd.y = cub(RY, u); rd.a = a; return rd;
+}
+export const FALLS = { a: 2.56, h: 11.5 };   // the waterfall: where along the road, and how tall
+// [roads] a small gorge cut into the hill above the road for the waterfall
+function gorge(h, x, z, n) {
+  if (n.d < 8 || n.d > 46) return h; const u = Math.abs(Math.atan2(Math.sin(n.a - FALLS.a), Math.cos(n.a - FALLS.a))) * Math.hypot(x, z); if (u > 24) return h;
+  const v = n.d, floor = n.y - .4 * sstep(11, 13, v), cut = sstep(8.5, 11, v) * sstep(28.5, 25.5, v) * sstep(15, 8.5, u); h += (Math.min(h, floor) - h) * cut;
+  const top = n.y + FALLS.h, lip = sstep(26, 29, v) * sstep(46, 36, v) * sstep(22, 11, u), want = u < 3 ? top : Math.max(h, top + .5); return h + (want - h) * lip;
+}
+// [roads] by the quiet landing the road slips through the ridge in a short tunnel, so the hill that hides the glen keeps its shape
+export const TUNNEL = { a0: -.69, a1: -.487, reach: 19.5 };
+const west = a => a > Math.PI ? a - TAU : a;
+export const inTunnel = (a, pad = 0) => { a = west(a); return a > TUNNEL.a0 - pad && a < TUNNEL.a1 + pad; };
+export function H(x, z) {
+  const h = Hraw(x, z), n = roadNear(x, z), d = Math.abs(n.d); if (d > 34) return gorge(h, x, z, n);
+  let flat = ROAD.flat, ease = n.d < 0 ? 8 : 15;
+  if (ROAD.park && n.d < 0) flat += ROAD.park.w * sstep(17, 12, Math.abs(Math.atan2(Math.sin(n.a - ROAD.park.a), Math.cos(n.a - ROAD.park.a))) * Math.hypot(x, z));
+  const a = west(n.a), k = Math.min(sstep(-1.2, -1.02, a), sstep(-.22, -.40, a)); if (k > 0) { const t = inTunnel(a, .028); flat += ((n.d < 0 ? (t ? 10 : 8.6) : t ? 11 : 8.5) - flat) * k; ease += ((n.d < 0 ? 3.5 : t ? 3 : 3.5) - ease) * k; }   // a narrow shelf between the water and the hill
+  return gorge(h + (n.y - h) * (1 - sstep(flat, flat + ease, d)), x, z, n);
+}
+// the ground you see from above: over the tunnel that's the untouched ridge
+export function topH(x, z) { const n = roadNear(x, z); return Math.abs(n.d) < TUNNEL.reach && inTunnel(n.a) ? Hraw(x, z) : H(x, z); }

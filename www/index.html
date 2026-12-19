@@ -48,6 +48,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #journalB{display:none!important}body.walk #journalB{display:inline-block!important}
 #jMoments{list-style:none;margin:0;padding:0}#jMoments li{display:grid;gap:2px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08)}#jMoments li b{font-weight:500}#jMoments li span{font-size:13px;color:var(--dim)}.jh{font:500 18px "Red Hat Display",sans-serif;margin:22px 0 4px;color:var(--acc)}
 #passT{display:none!important}body.sit #passT{display:inline-block!important}body.sit #night{display:none!important}
+#btns #roadGo{order:-2;background:rgba(255,214,140,.26);border-color:rgba(255,224,170,.75);font-weight:500}body.light #btns #roadGo{background-color:rgba(150,96,30,.62)}
+#goRoad{font-weight:500}
+@media(max-height:430px){#start #keys{display:none}#start h2{font-size:40px!important}}
+body.drive #motor,body.drive #binoBtn,body.drive #helmui{display:none!important}
+#goRoad{min-height:48px;padding:0 22px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:15px;margin-top:4px}#goRoad:disabled{opacity:.35}
 body.walk #spd,body.walk #cruise,body.walk #motor,body.walk #binoBtn,body.walk #helmui{display:none!important}
 </style>
 </head>
@@ -86,7 +91,7 @@ body.idle #hud,body.idle #spd,body.idle #btns,body.idle #helmui{opacity:0;pointe
 #knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.75)}
 </style>
 <div id="hud"><h1>cove</h1><p id="hint">no rush. just water.</p><div id="fps" hidden></div></div>
-<div id="btns"><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="passT" type="button">let time pass</button><button id="standB" type="button">stand up</button><button id="journalB" type="button">journal</button><button id="radioBtn" type="button">radio</button><button id="yogaB" type="button">just sit</button><button id="set" type="button">settings</button></div>
+<div id="btns"><button id="roadGo" type="button">drive the road</button><button id="view" type="button">helm view</button><button id="night" type="button" aria-pressed="false">night</button><button id="cruise" type="button" aria-pressed="false">cruise</button><button id="motor" type="button" aria-pressed="true">motor on</button><button id="zen" type="button">zen</button><button id="full" type="button">fullscreen</button><button id="binoBtn" type="button" aria-pressed="false">binoculars</button><button id="passT" type="button">let time pass</button><button id="standB" type="button">stand up</button><button id="journalB" type="button">journal</button><button id="radioBtn" type="button">radio</button><button id="yogaB" type="button">just sit</button><button id="set" type="button">settings</button></div>
 <style>
 #helmui{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #helmui[hidden]{display:none}
@@ -189,6 +194,32 @@ body.bino #hud,body.bino #spd,body.bino #helmui,body.bino #btns button:not(#bino
 input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 .note{color:var(--dim);font-size:13px;margin:14px 0 0}
 </style>
+<style>
+#mapBtn{position:fixed;right:max(14px,env(safe-area-inset-right));top:calc(max(14px,env(safe-area-inset-top)) + 58px);width:64px;height:58px;padding:0;border:0;background:none;z-index:3;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4));transition:opacity 1.2s ease,transform .25s ease}
+#mapBtn svg{width:100%;height:100%;display:block}#mapBtn:hover{transform:rotate(-4deg) scale(1.06)}#mapBtn:focus-visible{outline:2px solid #ffe3a6;border-radius:12px}#mapBtn[hidden],#map[hidden]{display:none}
+body.idle #mapBtn,body.zen #mapBtn,body.bino #mapBtn,body.mapOpen #mapBtn,body:has(#start) #mapBtn{opacity:0;pointer-events:none}
+@media(max-width:760px){#mapBtn{top:calc(max(14px,env(safe-area-inset-top)) + 122px)}}
+@media(max-height:430px){#mapBtn{top:calc(max(10px,env(safe-area-inset-top)) + 54px)}}
+body.mapOpen #ctx,body.mapOpen #btns,body.mapOpen #hud,body.mapOpen #toast{opacity:0!important;pointer-events:none}
+#map{--s:320px;position:fixed;inset:0;z-index:7;display:grid;place-content:center;justify-items:center;background:rgba(10,8,6,0);transition:background .5s;touch-action:none;text-transform:none}
+#map.on{background:rgba(10,8,6,.5)}
+.rod{width:calc(var(--s) + 30px);height:20px;border-radius:10px;position:relative;z-index:2;background:linear-gradient(#5a351b,#b87b45 32%,#8a5429 58%,#3e2210);box-shadow:0 6px 14px rgba(0,0,0,.45)}
+.rod::before,.rod::after{content:"";position:absolute;top:-4px;width:14px;height:28px;border-radius:7px;background:linear-gradient(#8d6420,#f0cd72 34%,#b98a30 60%,#654311)}.rod::before{left:-5px}.rod::after{right:-5px}
+#mapPaper{position:relative;width:var(--s);height:0;margin:-5px 0;overflow:hidden;background:#e8d3a6;cursor:grab;touch-action:none;transition:height .62s cubic-bezier(.3,.9,.3,1)}
+#map.on #mapPaper{height:var(--s)}#mapPaper:active{cursor:grabbing}
+#mapPaper::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 16px 18px -10px rgba(50,26,8,.65),inset 0 -16px 18px -10px rgba(50,26,8,.65)}
+#mapPan{position:absolute;left:0;top:50%;width:var(--s);height:var(--s);margin-top:calc(var(--s) / -2);will-change:transform}
+#mapImg{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#mapMarks i{position:absolute;pointer-events:none;filter:drop-shadow(0 1px 1px rgba(40,20,5,.45))}#mapMarks i[hidden]{display:none}#mapMarks svg{display:block}
+#mapMarks .pulse{animation:mp 1.8s ease-out infinite}@keyframes mp{from{transform:scale(.5)}to{transform:scale(1.15);opacity:0}}
+#mapBar{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px;opacity:0;transition:opacity .4s .3s}#map.on #mapBar{opacity:1}
+#mapBar button{min-width:44px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,236,196,.4);background:rgba(48,30,16,.82);color:#ffefcf;font-size:15px}
+#mapWhere{position:fixed;left:50%;top:max(16px,env(safe-area-inset-top));transform:translateX(-50%);color:#ffefcf;font:italic 16px Georgia,"Noto Serif",serif;white-space:nowrap;opacity:0;transition:opacity .4s .3s;text-shadow:0 1px 6px #000}#map.on #mapWhere{opacity:1}
+@media(max-height:520px){#mapBar{position:fixed;right:max(12px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);flex-direction:column;margin:0}#mapWhere{left:max(16px,env(safe-area-inset-left));transform:none;max-width:22vw;white-space:normal}}
+</style>
+<button id="mapBtn" type="button" aria-label="open the map" aria-expanded="false" title="map (M)"><svg viewBox="0 0 64 58" aria-hidden="true"><defs><linearGradient id="mg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c79e62"/><stop offset=".3" stop-color="#f8e9c6"/><stop offset=".65" stop-color="#e2c48d"/><stop offset="1" stop-color="#9a6f39"/></linearGradient></defs><g transform="rotate(-24 32 29)"><rect x="3" y="24" width="58" height="10" rx="5" fill="#7a4a24" stroke="#3a2110" stroke-width="1.4"/><rect x="9" y="18" width="46" height="22" rx="5" fill="url(#mg)" stroke="#4a2e16" stroke-width="1.6"/><path d="M11 31.5H53" stroke="#8d6532" stroke-width="1.3"/><path d="M14 22.5H24M40 22.5H50" stroke="#fff6df" stroke-width="1.4" opacity=".8"/><rect x="28" y="17.4" width="8" height="23.2" fill="#b03a2a" stroke="#5e1a12" stroke-width="1.2"/><circle cx="32" cy="29" r="6.2" fill="#c9472f" stroke="#5e1a12" stroke-width="1.3"/><path d="M32 25L33.4 28L36 29L33.4 30L32 33L30.600 30L28 29L30.600 28Z" fill="#ffd9a0"/></g></svg></button>
+<div id="map" hidden role="dialog" aria-label="map of the lake"><div class="rod"></div><div id="mapPaper"><div id="mapPan"><img id="mapImg" alt="Hand-drawn map: the lake in the middle, the road around it, my private camp, the road entry, the waterfall, the family camp, the deer meadow and the mountains"><div id="mapMarks"></div></div></div><div class="rod"></div>
+<div id="mapWhere"></div><div id="mapBar"><button id="mapOut" type="button" aria-label="zoom out">−</button><button id="mapIn" type="button" aria-label="zoom in">+</button><button id="mapMe" type="button">find me</button><button id="mapClose" type="button">roll up</button></div></div>
 <div id="panel" hidden><div id="sheet">
   <header><h2>settings</h2><button id="close" type="button">done</button></header>
   <div id="rows"></div>
@@ -212,12 +243,13 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 </style>
 <div id="start"><div id="card">
   <h2>cove</h2>
-  <p>no rush. just water, wind and birds.</p>
+  <p>no rush. just water, wind, and now a road.</p>
   <button id="go" type="button" disabled aria-label="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
   <span id="golabel">loading…</span>
+  <button id="goRoad" type="button" disabled>drive the lake road</button>
   <div id="startNote" hidden role="status"></div>
   <button id="inst" type="button" hidden>install app</button>
-  <div id="keys">headphones on. hold the left side to drive, drag the right side to look. or tap cruise and let it float you around. drift slowly near a shore to tie up and walk.</div>
+  <div id="keys">headphones on. hold the left side to drive, drag the right side to look. or tap cruise and let it float you around. tap drive the road any time to swap the boat for a car.</div>
 </div></div>
 <div id="err"></div>
 

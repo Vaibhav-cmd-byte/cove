@@ -173,7 +173,7 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
     box.hidden = st.src !== 'yt' || st.state === 'off'; if (chips) markChips();
     offB.disabled = st.state === 'off';
   }
-  const dist = () => { const m = getMe(); if (st.where === 'boat') return getMode() === 'sailing' ? 0 : Math.hypot(m.x - boatPos().x, m.z - boatPos().z); if (st.where === 'hand') return 0; return Math.hypot(m.x - st.x, m.z - st.z); };
+  const dist = () => { const m = getMe(); if (st.where === 'boat') return getMode() === 'sailing' || getMode() === 'driving' ? 0 : Math.hypot(m.x - boatPos().x, m.z - boatPos().z); if (st.where === 'hand') return 0; return Math.hypot(m.x - st.x, m.z - st.z); };
   const _bp = new THREE.Vector3(); const boatPos = () => onBoat.getWorldPosition(_bp);
   // what the action button does right now
   function actionFor() {
@@ -188,7 +188,7 @@ export function createRadio({ scene, H, boat, avatar, docks, toast, snd, getMe, 
   }
   function refresh() { const a = actionFor(); action = a && a[1]; actB.hidden = !a; if (a) actB.textContent = a[0]; }
   // is the radio within reach (or on the boat you're on)?
-  function reachable() { const mode = getMode(); if (st.where === 'hand') return true; if (st.where === 'boat') return mode === 'sailing' || dist() < 9; return dist() < 5 && mode !== 'sailing'; }
+  function reachable() { const mode = getMode(); if (st.where === 'hand') return true; if (st.where === 'boat') return mode === 'sailing' || mode === 'driving' || dist() < 9; return dist() < 5 && mode !== 'sailing'; }
   function where() { if (st.where === 'boat') return 'on the boat'; const s = docks.spots.find(x => x.id === st.spot); return s ? 'by the ' + s.name : 'on the shore'; }
 
   return {

@@ -243,6 +243,7 @@ export class Sound {
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
   update(speed, thr, waveMotion) {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    const car = this.car; if (car) { speed = 0; thr = car.thr; }   // [roads] in a car: no hull, no bow wave
     const C = this.ctx, t = C.currentTime, sf = Math.min(speed / 14, 1);
     const target = .18 + Math.abs(thr) * .82;
     this.rpm += (target - this.rpm) * .05;
@@ -253,10 +254,17 @@ export class Sound {
       this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5) * (this.land > .5 ? 0 : 1), t, .3);
       this.rushG.gain.setTargetAtTime(sf * sf * .035, t, .4);
       this.rushF.frequency.setTargetAtTime(700 + sf * 500, t, .4);
+      if (car) {   // a soft, low motor with easy gear changes, and the hush of tyres: louder and deeper on gravel and grass
+        const k = Math.min(1, car.v / 15), gear = Math.min(3, Math.floor(car.v / 4.2)), rev = .25 + (car.v - gear * 4.2) / 4.2 * .45 + car.thr * .25; this.rev = (this.rev || .25) + (Math.min(1, rev) - (this.rev || .25)) * .3;
+        this.rushG.gain.setTargetAtTime(Math.sqrt(k) * (.016 + car.rough * .03), t, .25); this.rushF.frequency.setTargetAtTime(car.rough ? 320 + k * 260 : 520 + k * 520, t, .25);
+        this.windG.gain.setTargetAtTime(.03 + k * k * .05, t, .5); this.lapG.gain.setTargetAtTime(.002, t, .5);
+        const f = 38 + this.rev * 44; this.o1.frequency.setTargetAtTime(f, t, .12); this.o2.frequency.setTargetAtTime(f * 2.01, t, .12); this.o3.frequency.setTargetAtTime(f / 2, t, .12);
+        this.engF.frequency.setTargetAtTime(150 + this.rev * 330, t, .15); this.engG.gain.setTargetAtTime(.045 + car.thr * .05 + k * .02, t, .2);
+      } else {
       const f = 55 + this.rpm * 35 + speed * .6;
       this.o1.frequency.setTargetAtTime(f, t, .2); this.o2.frequency.setTargetAtTime(f * 2, t, .2); this.o3.frequency.setTargetAtTime(f / 2, t, .2);
       this.engF.frequency.setTargetAtTime(180 + this.rpm * 320, t, .2);
-      this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25);
+      this.engG.gain.setTargetAtTime(.03 + this.rpm * .05, t, .25); }
     }
 
     if (t > this.nextLap) {

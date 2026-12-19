@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sound } from './audio.js';
-import { hash, noise, fbm, sstep, ISLANDS, H, H0, trailAt, siteClear, SITE } from './world/terrain-height.js';
+import { hash, noise, fbm, sstep, ISLANDS, H, H0, Hraw, trailAt, siteClear, SITE, roadNear, roadAt, ROAD, FALLS, topH, inTunnel } from './world/terrain-height.js';
 import { SPECIES } from './data/species.js';
 import { events } from './core/events.js';
 import { save } from './core/save.js';
@@ -32,6 +32,10 @@ import { save as store } from './core/save.js';
 import { createYoga } from './activities/yoga.js';
 import { TIERS, guessTier, timeFrames, createPacer } from './core/device.js';
 import { ABOVE, aboveWater, tileGrid, tileLOD, lakeSheet, bakeJoints, splitInstances, createDynRes } from './core/perf.js';
+import { createWaterfall } from './world/waterfall.js';
+import { createMap } from './ui/map.js';
+import { createRoad } from './world/road.js';
+import { createDriving } from './modes/driving.js';
 import { createRadio } from './activities/radio.js';
 import { createUnderwater, CAUSTICS, UNDER } from './world/underwater.js';
 import { createHiddenFalls, VALLEY } from './world/hidden-falls.js';
@@ -53,7 +57,7 @@ const PIXELS = { lite: .45, low: .75, medium: 1.3, high: 2.6, ultra: 5.2 };
 const LOD = [{ near: 30, far: 130, leaf: 0, sheet: 72 }, { near: 70, far: 220, leaf: 0, sheet: 104 }, { near: 130, far: 340, leaf: 110, sheet: 152 }, { near: 240, far: 560, leaf: 260, sheet: 208 }];
 const light = () => S.preset === 'low' || S.preset === 'lite';
 const touch = matchMedia('(pointer:coarse)').matches;
-const S = Object.assign({ preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, dyn: 1, cine: 1, autohide: 1, cap: touch ? 60 : 0, manual: 0 }, PRESETS[touch ? 'medium' : 'high']);
+const S = Object.assign({ map: 1, mapq: (navigator.deviceMemory || 8) < 4 ? 2160 : 3840, preset: touch ? 'medium' : 'high', fps: 0, master: .8, engine: .15, nature: .8, music: .35, mood: 'golden', cruise: 0, motor: 1, v: 3, view: 'chase', helmThr: 1, cycle: 1, mist: 1, rain: 1, camp: 1, deer: 1, autoq: 1, dyn: 1, cine: 1, autohide: 1, cap: touch ? 60 : 0, manual: 0 }, PRESETS[touch ? 'medium' : 'high']);
 let saved = null; try { saved = JSON.parse(localStorage.getItem('cove.settings') || 'null'); Object.assign(S, saved || {}); } catch (e) {}
 if (PRESETS[S.preset] && !(saved && 'lod' in saved)) S.lod = PRESETS[S.preset].lod;
 if (!(S.v >= 3)) { S.engine = .15; S.motor = 1; S.v = 3; }
@@ -179,6 +183,7 @@ let bedAt;   // the ground exactly as it is drawn (cheaper than H, and nothing f
     else if (y < 1.5) c.copy(wet).lerp(sand, sstep(-.1, .9, y));
     else { c.copy(g1).lerp(g2, v); t.copy(rock).lerp(rock2, sstep(60, 120, y) * .7 + v * .3); c.lerp(t, Math.max(sstep(.86, .62, ny), sstep(85, 120, y))); }
     if (y > .6 && Math.abs(x - 176) < 60 && Math.abs(z + 140) < 60) c.lerp(dirt, .75 * sstep(4.2, 1.2, trailAt(x, z).d));   // the trodden trail to the glen
+    { const rn = roadNear(x, z); if (Math.abs(rn.d) < 12 && inTunnel(rn.a, .01)) c.setRGB(.05, .042, .03); }   // bare ground inside the road tunnel
     col.set([c.r, c.g, c.b], i * 3);
   }
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -228,12 +233,14 @@ vec3 diveBed(vec3 w,vec3 n,vec3 base){
 const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
 // ================= trees, rocks =================
+const treeSpots = [];
 const obst = [];   // trunks and boulders you can't walk through: {x, z, r, m: mesh, i: instance}
 const forest = [], woodM = {}, leafLOD = { parts: [] };   // broadleaf crowns: a lighter shape on low and medium
 {
   const pineG = mergeGeometries([new THREE.ConeGeometry(2.6, 5, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(2, 4.4, 8).translate(0, 6.2, 0), new THREE.ConeGeometry(1.3, 3.6, 8).translate(0, 8.6, 0)]);
   const blob = (r, x, y, z, det = 1) => { const g = new THREE.IcosahedronGeometry(r, det); const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = 1 + .22 * (hash(i * 7 + (r * 10 | 0), 3) - .5); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .9, p.getZ(i) * k); }
+    for (let i = 0; i < p.count; i++) { const k = 1 + .22 * (hash(Math.round(p.getX(i) * 90) * 7 + (r * 10 | 0), Math.round(p.getY(i) * 90) * 31 + Math.round(p.getZ(i) * 90)) - .5);   // [roads] corners shared by neighbours move together, so crowns have no cracks up close
+      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .9, p.getZ(i) * k); }
     return g.translate(x, y, z); };
   const leafG = mergeGeometries([blob(2.6, 0, 5.2, 0), blob(2, 1.6, 4.3, .6), blob(1.9, -1.3, 4.6, -.8), blob(1.7, .2, 6.9, .3)]); leafG.computeVertexNormals();
   const leafG0 = mergeGeometries([blob(2.7, 0, 5.2, 0, 0), blob(2.1, 1.6, 4.3, .6, 0), blob(2, -1.3, 4.6, -.8, 0), blob(1.8, .2, 6.9, .3, 0)]); leafG0.computeVertexNormals();
@@ -250,33 +257,40 @@ const forest = [], woodM = {}, leafLOD = { parts: [] };   // broadleaf crowns: a
 #endif`);
   };
   const barkM = new THREE.MeshStandardMaterial({ color: 0x3b2d22, roughness: .95 }); woodM.leaf = leafM; woodM.bark = barkM;
-  const N = 2400;
+  const N = 3400;
   const P = new THREE.InstancedMesh(pineG, leafM, N), PT = new THREE.InstancedMesh(trunkG, barkM, N);
   const B = new THREE.InstancedMesh(leafG, leafM, N), BT = new THREE.InstancedMesh(trunkG, barkM, N);
   let np = 0, nb = 0; const o = new THREE.Object3D(), c = new THREE.Color();
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const tryAt = (x, z) => {
+  // [roads] how far a spot is from anything a car needs: the road, and the car park behind home camp
+  const offRoad = (x, z) => { const n = roadNear(x, z); if (inTunnel(n.a)) return 99; const a = Math.abs(Math.atan2(Math.sin(n.a - ROAD.park.a), Math.cos(n.a - ROAD.park.a))) * 250; return Math.min(Math.abs(n.d) - 8.4, n.d < 0 && n.d > -60 ? Math.max(a - 17, -n.d - 18.5) : 99); };
+  const inGorge = (x, z) => { const n = roadNear(x, z), u = Math.abs(Math.atan2(Math.sin(n.a - FALLS.a), Math.cos(n.a - FALLS.a))) * Math.hypot(x, z); return n.d > 0 ? n.d < 47 && u < (n.d > 30 ? 5 : 16) : n.d > -50 && u < 3.4; };
+  const underRidge = (x, z) => { const n = roadNear(x, z); return Math.abs(n.d) < 6 && inTunnel(n.a); };   // trees on top of the tunnel don't block the cars in it
+  let gone = false; const tryAt = (x, z) => {
     const h = H0(x, z); if (h < 1.7 || h > 100) return;   // decided on the untouched hills, so trees elsewhere stay exactly where they always were
     const gx = H0(x + 1, z) - H0(x - 1, z), gz = H0(x, z + 1) - H0(x, z - 1); if (Math.hypot(gx, gz) * .5 > .65) return;
     if (fbm(x * .012, z * .012, 2) < -.25) return;
-    const s = (.7 + rnd() * .7) * (siteClear(x, z) ? .0001 : 1); o.position.set(x, H(x, z) - .4, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s, s * (.85 + rnd() * .5), s); o.updateMatrix();
-    if (rnd() < .5 && np < N) { obst.push({ x, z, r: .3 * s + .15, m: PT, i: np }); P.setMatrixAt(np, o.matrix); PT.setMatrixAt(np, o.matrix); c.setRGB(.05 + rnd() * .05, .12 + rnd() * .07, .06 + rnd() * .03); P.setColorAt(np++, c); }
-    else if (nb < N) { obst.push({ x, z, r: .3 * s + .15, m: BT, i: nb }); B.setMatrixAt(nb, o.matrix); BT.setMatrixAt(nb, o.matrix); c.setRGB(.09 + rnd() * .08, .17 + rnd() * .1, .04 + rnd() * .03); B.setColorAt(nb++, c); }
+    const s = (.7 + rnd() * .7) * ((gone = siteClear(x, z) || offRoad(x, z) < 0 || inGorge(x, z)) ? .0001 : 1); o.position.set(x, topH(x, z) - .4, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s, s * (.85 + rnd() * .5), s); o.updateMatrix();
+    if (rnd() < .5 && np < N) { if (!gone && !underRidge(x, z)) obst.push({ x, z, r: .3 * s + .15, m: PT, i: np }); P.setMatrixAt(np, o.matrix); PT.setMatrixAt(np, o.matrix); c.setRGB(.05 + rnd() * .05, .12 + rnd() * .07, .06 + rnd() * .03); P.setColorAt(np++, c); }
+    else if (nb < N) { if (!gone && !underRidge(x, z)) obst.push({ x, z, r: .3 * s + .15, m: BT, i: nb }); B.setMatrixAt(nb, o.matrix); BT.setMatrixAt(nb, o.matrix); c.setRGB(.09 + rnd() * .08, .17 + rnd() * .1, .04 + rnd() * .03); B.setColorAt(nb++, c); }
   };
   for (const [cx, cz, r] of ISLANDS) for (let i = 0; i < 260; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * r; tryAt(cx + Math.cos(a) * d, cz + Math.sin(a) * d); }
-  for (let i = 0; i < 16000 && np + nb < 2 * N - 10; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
+  for (let i = 0; i < 16000 && np + nb < 4790; i++) tryAt((rnd() - .5) * 1150, (rnd() - .5) * 1150);
+  // [roads] the road runs through deeper wood: extra trees on both sides, in thick stretches with open views between them
+  const seed0 = seed; for (let i = 0; i < 5200 && np < N - 2 && nb < N - 2; i++) { const a = rnd() * 6.2832, e = rnd() < .62 ? 1 : -1, d = 8.6 + (e > 0 ? 44 : 15) * rnd() ** 1.4; if (fbm(Math.cos(a) * 4 + 3, Math.sin(a) * 4, 2) < (e > 0 ? -.2 : .02)) continue; const p = roadAt(a, e * d); if (Math.hypot(p.x - SITE.centre[0], p.z - SITE.centre[1]) > 75) tryAt(p.x, p.z); } seed = seed0;
   for (const [m, n] of [[P, np], [PT, np], [B, nb], [BT, nb]]) { m.castShadow = true; m.userData.full = n; for (const part of splitInstances(m, 150)) { scene.add(aboveWater(part)); forest.push(part); if (m === B) leafLOD.parts.push(part); } }
+  for (const o of obst) treeSpots.push({ x: o.x, z: o.z, pine: o.m === PT });   // for the map
   for (const o of obst) { const at = o.m.userData.at; if (at) [o.m, o.i] = at[o.i]; }   // collisions follow each tree into its grove
 
   // shoreline boulders
   const rockG = new THREE.DodecahedronGeometry(1, 1); { const p = rockG.attributes.position;
-    for (let i = 0; i < p.count; i++) { const k = .75 + .5 * hash(i * 13, 5); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .7, p.getZ(i) * k); } rockG.computeVertexNormals(); }
+    for (let i = 0; i < p.count; i++) { const k = .75 + .5 * hash(Math.round(p.getX(i) * 90) * 13 + 5, Math.round(p.getY(i) * 90) * 31 + Math.round(p.getZ(i) * 90)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .7, p.getZ(i) * k); } rockG.computeVertexNormals(); }
   const R = new THREE.InstancedMesh(rockG, new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), 400);
-  let nr = 0;
+  let nr = 0, clear = false;
   for (let i = 0; i < 20000 && nr < 400; i++) {
     const x = (rnd() - .5) * 700, z = (rnd() - .5) * 700, h = H0(x, z); if (h < -1.2 || h > 4) continue;
-    const s = (.5 + rnd() * rnd() * 3.2) * (siteClear(x, z) ? .0001 : 1); o.position.set(x, h - s * .3, z); o.rotation.set(rnd() * .5, rnd() * 6.28, rnd() * .5); o.scale.set(s, s, s); o.updateMatrix();
-    if (s > .9) obst.push({ x, z, r: s * .8, m: R, i: nr }); R.setMatrixAt(nr, o.matrix); const g = .2 + rnd() * .12; c.setRGB(g, g * .97, g * .9); R.setColorAt(nr++, c);
+    const s = (.5 + rnd() * rnd() * 3.2) * ((clear = siteClear(x, z) || Math.abs(roadNear(x, z).d) < 9.5 || offRoad(x, z) < 1 || inGorge(x, z)) ? .0001 : 1); o.position.set(x, h - s * .3, z); o.rotation.set(rnd() * .5, rnd() * 6.28, rnd() * .5); o.scale.set(s, s, s); o.updateMatrix();
+    if (s > .9 && !clear) obst.push({ x, z, r: s * .8, m: R, i: nr }); R.setMatrixAt(nr, o.matrix); const g = .2 + rnd() * .12; c.setRGB(g, g * .97, g * .9); R.setColorAt(nr++, c);
   }
   R.castShadow = R.receiveShadow = true; R.userData.full = nr; R.count = nr; scene.add(R); forest.push(R);
 }
@@ -396,22 +410,29 @@ function findShore(a0, spread, inlandH) {
 const world = { camp: findShore(Math.atan2(-1, -.55), .7, 1.6), deer: null };
 world.deer = findShore(Math.atan2(.35, .94), .5, .9);
 const docks = createDocks({ scene, H, ISLANDS, world, findShore });
+// [roads] the road and everything beside it
+const road = createRoad({ scene, bedAt, rainU, obst, spots: docks.spots, campSpot: world.camp.spot, noise: GLSL_NOISE, tMat, dotTex });
+const roadFalls = createWaterfall({ scene, bedAt, road, obst, noise: GLSL_NOISE, dotTex, timeU });
+renderer.debug.onShaderError = (gl, prog, vs, fs) => { const src = gl.getShaderSource(fs) || ''; console.error('shader', gl.getProgramInfoLog(prog), gl.getShaderInfoLog(fs), gl.getShaderInfoLog(vs)); if (src.includes('fbR(')) road.plain(); };
 const obstGrid = new Map(); for (const o of obst) { const k = Math.floor(o.x / 6) + ',' + Math.floor(o.z / 6); if (!obstGrid.has(k)) obstGrid.set(k, []); obstGrid.get(k).push(o); }
 function blockedAt(x, z) {
   const gx = Math.floor(x / 6), gz = Math.floor(z / 6);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = obstGrid.get((gx + i) + ',' + (gz + j)); if (c) for (const o of c) if (o.i < o.m.count && Math.hypot(x - o.x, z - o.z) < o.r) return true; }
   return false;
 }
-docks.setObstacles(blockedAt);
+const obstAt = (x, z, r, fn) => { for (let i = Math.floor((x - r) / 6); i <= Math.floor((x + r) / 6); i++) for (let j = Math.floor((z - r) / 6); j <= Math.floor((z + r) / 6); j++) { const c = obstGrid.get(i + ',' + j); if (c) for (const o of c) if (o.i < o.m.count) fn(o); } };
+let map = null, lastCar = null; let drive = null;   // [roads] driving mode, created further down
+const inRidge = (x, z) => { const n = roadNear(x, z), d = Math.abs(n.d); return d > 4.3 && d < 19.5 && inTunnel(n.a); };   // you can't stand inside the hill the tunnel goes through
+docks.setObstacles((x, z) => inRidge(x, z) || blockedAt(x, z) || !!(drive && drive.blocked(x, z)));
 for (const s of docks.spots) s.isFree = (x, z) => !blockedAt(x, z);
 const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
 // ---- the quiet landing: a trail, a waterfall you can't see from the lake, the cave behind it, and the train valley beyond ----
 const fallsSpot = docks.spots.find(s => s.id === 'falls');
-const falls = createHiddenFalls({ scene, bedAt, timeU, sky: { HOR, ZEN, SUNC }, bioU, dotTex, leafM: woodM.leaf, barkM: woodM.bark, blocked: blockedAt, spot: fallsSpot });
+const falls = createHiddenFalls({ scene, onRoad: (x, z) => { const n = roadNear(x, z); return Math.abs(n.d) < 6.5 && !inTunnel(n.a); }, bedAt: (x, z) => { const n = roadNear(x, z); return Math.abs(n.d) < 19.5 && inTunnel(n.a) ? Hraw(x, z) : bedAt(x, z); }, timeU, sky: { HOR, ZEN, SUNC }, bioU, dotTex, leafM: woodM.leaf, barkM: woodM.bark, blocked: (x, z) => blockedAt(x, z) || Math.abs(roadNear(x, z).d) < 8, spot: fallsSpot });
 const valley = createTrainValley({ scene, tMat, leafM: woodM.leaf, barkM: woodM.bark, timeU, sky: { HOR, ZEN, SUNC }, sunDir: SUN, dotTex, winU });
 const wild = { inside: false, out: false, deep: 0, mist: 0, base: 0 };   // inside: the valley is the world being drawn; out: and you're under its sky
 Object.assign(fallsSpot, { canRun: true, fit: falls.fit, ground: (x, z) => falls.ground(x, z) || valley.ground(x, z) });
-const floorH = (x, z) => wild.inside ? valley.height(x, z) : H(x, z);   // what the follow camera must stay above
+const floorH = (x, z) => wild.inside ? valley.height(x, z) : walk.spot === fallsSpot ? topH(x, z) : H(x, z);   // what the follow camera must stay above
 const homeSpot = docks.spots[0], homeCamp = createHomeCamp({ scene, H, spot: homeSpot });
 homeSpot.blocks = homeCamp.blocks;
 const campfire = createCampfire({ parent: scene, at: homeCamp.fire, dotTex });
@@ -925,7 +946,7 @@ function worldStep(dt, t) {
   // lantern swings against the boat's motion
   lantern.pivot.rotation.z += ((-st.roll * 1.6 + Math.sin(t * 1.3) * .05) - lantern.pivot.rotation.z) * Math.min(1, dt * 3);
   lantern.pivot.rotation.x += ((-st.pitch * 1.6 + lurchL * .6 + Math.sin(t * 1.1 + 1) * .04) - lantern.pivot.rotation.x) * Math.min(1, dt * 3);
-  if (S.deer && !hintDeer && started) { const d = deers[1], bd = Math.hypot(st.x - d.x, st.z - d.z); if (bd < 140) { hintDeer = true; const n = $('toast'); n.textContent = 'deer at the water\'s edge ahead. drift in slowly'; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 5000); } }
+  if (S.deer && !hintDeer && started && modes.name === 'sailing') { const d = deers[1], bd = Math.hypot(st.x - d.x, st.z - d.z); if (bd < 140) { hintDeer = true; const n = $('toast'); n.textContent = 'deer at the water\'s edge ahead. drift in slowly'; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 5000); } }
   if (wild.inside) fireVol = 0;
   sound.world(ra * (1 - .8 * wild.deep), fireVol, Math.max(-1, Math.min(1, _lp.dot(_cr))));
 }
@@ -1240,10 +1261,11 @@ function setHint() {
   $('hint').textContent = at === 'swimming' ? (touch ? 'left side swims · right side looks' : 'wasd to swim · shift for faster · drag to look')
     : at === 'walking' ? (touch ? 'left side walks · right side looks' : 'wasd to walk · shift to run · drag to look')
     : at === 'sitting' ? 'drag to look around'
+    : at === 'driving' ? (touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise')
     : S.view === 'helm' ? 'drag low to turn the wheel · drag high to look around'
     : touch ? 'left side drives · right side looks · or just cruise' : 'wasd to drive · drag to look · or just cruise';
 }
-modes.changed = setHint;
+modes.changed = () => { setHint(); $('roadGo').textContent = modes.name === 'driving' ? 'back to boat' : 'drive the road'; };
 function apply() {
   if (builtAA !== S.aa) { makeComposer(); gfxKey = ''; }
   // phones get a lower pixel-ratio ceiling per preset. This is where sharpness starts; "keep it smooth" eases it down on phones that can't hold it
@@ -1281,12 +1303,12 @@ function apply() {
   if (builtMood !== S.mood) { setMood(S.mood, builtMood === null, moodDur); moodDur = 6; }
   $('night').setAttribute('aria-pressed', S.mood === 'night');
   const hv = S.view === 'helm';
-  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); else if (modes.name === 'sitting') sit.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
+  helm.visible = hv; $('view').textContent = hv ? 'chase view' : 'helm view'; if (modes.name === 'walking') walk.syncBtn(); else if (modes.name === 'sitting') sit.syncBtn(); else if (modes.name === 'driving') drive.syncBtn(); $('helmui').hidden = !hv; document.body.classList.toggle('helm', hv);
   for (const b of document.querySelectorAll('#helmui button')) b.setAttribute('aria-pressed', +b.dataset.t === S.helmThr);
   if (modes.name === 'sailing') { camera.fov = hv ? 62 : 55; camera.near = hv ? .05 : .3; camera.updateProjectionMatrix(); }
   setHint();
   $('cruise').setAttribute('aria-pressed', !!S.cruise); $('motor').setAttribute('aria-pressed', !!S.motor); $('motor').textContent = S.motor ? 'motor on' : 'motor off';
-  $('fps').hidden = !S.fps;
+  $('fps').hidden = !S.fps; if (map) map.sync();
   sound.vol.master = S.master; sound.vol.engine = S.motor ? S.engine : 0; sound.vol.nature = S.nature; sound.vol.music = S.music; sound.setVol();
   saveSettings();
 }
@@ -1314,6 +1336,9 @@ const UI = [
   ['cine', 'Drifting camera when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['autohide', 'Hide buttons when idle', 'seg', [[0, 'Off'], [1, 'On']]],
   ['fps', 'Show FPS', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['h', 'Map'],
+  ['map', 'Map scroll in the corner', 'seg', [[0, 'Off'], [1, 'On']]],
+  ['mapq', 'Map sharpness', 'seg', [[1080, 'HD'], [2160, '2K'], [3840, '4K UHD']]],
   ['h', 'World'],
   ['cycle', 'Time flows', 'seg', [[0, 'Off'], [1, 'On']]],
   ['mist', 'Morning mist', 'seg', [[0, 'Off'], [1, 'On']]],
@@ -1339,7 +1364,7 @@ $('rows').addEventListener('click', e => {
   const b = e.target.closest('button[data-k]'); if (!b) return;
   const k = b.dataset.k, v = (k === 'preset' || k === 'mood') ? b.dataset.v : +b.dataset.v;
   if (k === 'preset' && v === 'auto') { S.manual = 0; S.autoq = 1; tuneUp(); startProbe(); renderUI(); return; }
-  if (k === 'preset') { S.manual = 1; dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps', 'cap'].includes(k)) markCustom(); }
+  if (k === 'preset') { S.manual = 1; dyn.reset(); Object.assign(S, PRESETS[v], { preset: v }); } else { S[k] = v; if (!['mood', 'cycle', 'mist', 'rain', 'camp', 'deer', 'autoq', 'dyn', 'cine', 'autohide', 'fps', 'cap', 'map', 'mapq'].includes(k)) markCustom(); }
   apply(); renderUI();
 });
 $('rows').addEventListener('input', e => {
@@ -1354,9 +1379,9 @@ $('close').onclick = () => { $('panel').hidden = true; };
 $('cruise').onclick = () => { S.cruise = S.cruise ? 0 : 1; cruiseT = null; apply(); };
 $('zen').onclick = () => { document.body.classList.toggle('zen'); };
 $('motor').onclick = () => { S.motor = S.motor ? 0 : 1; apply(); };
-$('view').onclick = () => { if (modes.name === 'swimming') { swim.toggleView(); return; } if (modes.name === 'walking') { walk.toggleView(); return; } if (modes.name === 'sitting') { sit.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
+$('view').onclick = () => { if (modes.name === 'driving') { drive.toggleView(); return; } if (modes.name === 'swimming') { swim.toggleView(); return; } if (modes.name === 'walking') { walk.toggleView(); return; } if (modes.name === 'sitting') { sit.toggleView(); return; } S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); };
 $('helmui').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; S.helmThr = +b.dataset.t; apply(); };
-addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'swimming') swim.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) document.getElementById('ctx').click(); if (e.code === 'KeyC' && !e.repeat && modes.name === 'driving') $('cruise').click(); if (e.code === 'KeyV' && !e.repeat && modes.name === 'driving') drive.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'walking') walk.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sitting') sit.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'swimming') swim.toggleView(); else if (e.code === 'KeyV' && !e.repeat && modes.name === 'sailing') { S.view = S.view === 'helm' ? 'chase' : 'helm'; apply(); } });
 $('night').onclick = () => { if (S.mood === 'night') S.mood = S.dayMood || 'golden'; else { S.dayMood = S.mood; S.mood = 'night'; } apply(); renderUI(); };
 const fsBtn = $('full');
 if (!document.documentElement.requestFullscreen || !document.fullscreenEnabled || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) fsBtn.hidden = true;
@@ -1395,7 +1420,8 @@ cv.addEventListener('pointermove', e => {
     if (lookP && e.pointerId === lookP.id) { bino.yaw -= (e.clientX - lookP.x) * .005 / bino.zoom * 1.6; bino.pitch = Math.max(-.6, Math.min(.6, bino.pitch - (e.clientY - lookP.y) * .005 / bino.zoom * 1.6)); lookP.x = e.clientX; lookP.y = e.clientY; }
   }
   else if (lookP && e.pointerId === lookP.id) {
-    if (modes.name === 'walking') walk.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
+    if (modes.name === 'driving') drive.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
+    else if (modes.name === 'walking') walk.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (modes.name === 'sitting') sit.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (modes.name === 'swimming') swim.lookBy(e.clientX - lookP.x, e.clientY - lookP.y);
     else if (S.view === 'helm') { st.headYaw = Math.max(-1.3, Math.min(1.3, st.headYaw - (e.clientX - lookP.x) * .004)); st.headPitch = Math.max(-.45, Math.min(.5, st.headPitch - (e.clientY - lookP.y) * .003)); }
@@ -1467,13 +1493,13 @@ const hEu = new THREE.Euler(), hQ = new THREE.Quaternion(), camLook = new THREE.
 function step(dt, t) {
   moodStep(dt); fishStep(dt, t);
   const kT = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .5 : 0), kS = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  const drive = modes.name === 'sailing' && !st.dock && !st.moored;
+  const driveB = modes.name === 'sailing' && !st.dock && !st.moored;
   const hv = S.view === 'helm' && modes.name === 'sailing';
   if (hv && !wheelP) st.wheel *= Math.exp(-.7 * dt);                     // wheel drifts back to centre on its own
   const HT = [0, .3, .62];
   let thr = Math.max(-.5, Math.min(1, kT + tj.y + (hv && !kT ? HT[S.helmThr] : 0))), steer = Math.max(-1, Math.min(1, kS + tj.x + (hv ? st.wheel : 0)));
-  const manual = drive && (kT !== 0 || kS !== 0 || tj.x !== 0 || tj.y !== 0 || !!wheelP || (hv && Math.abs(st.wheel) > .05));
-  if (!drive) { thr = 0; steer = 0; }
+  const manual = driveB && (kT !== 0 || kS !== 0 || tj.x !== 0 || tj.y !== 0 || !!wheelP || (hv && Math.abs(st.wheel) > .05));
+  if (!driveB) { thr = 0; steer = 0; }
   else if (S.cruise && !manual) { const a = autopilot(); thr = a.thr; steer = a.steer; }
   wheelG.rotation.z += (-steer * 2.4 - wheelG.rotation.z) * Math.min(1, dt * 3);
   const boost = keys.ShiftLeft || keys.ShiftRight ? 1.45 : 1;
@@ -1562,8 +1588,8 @@ function step(dt, t) {
   } else camera.position.lerp(camT, 1 - Math.exp(-2.4 * dt));
   camLook.lerp(look3, 1 - Math.exp(-(idle > 20 && S.cine ? .8 : 4) * dt)); camera.lookAt(camLook);
   }
-  // shadow box follows the boat, or you on the trail to the falls
-  { const on = (modes.name === 'walking' || modes.name === 'sitting') && walk.spot === fallsSpot, bx = on ? Math.round(me.x / 4) * 4 : st.x, bz = on ? Math.round(me.z / 4) * 4 : st.z, by = on ? 8 : 0; sunL.position.set(bx + SUN.x * 200, by + SUN.y * 200, bz + SUN.z * 200); sunL.target.position.set(bx, by, bz); }
+  // shadow box follows you: the boat, the car, or your feet (moved in small steps on land, so shadows don't shimmer)
+  { const land = modes.name === 'walking' || modes.name === 'sitting', q = v => land ? Math.round(v / 4) * 4 : v, bx = q(me.x), bz = q(me.z), by = land && walk.spot === fallsSpot ? 8 : modes.name === 'driving' ? drive.car.y : 0; sunL.position.set(bx + SUN.x * 200, by + SUN.y * 200, bz + SUN.z * 200); sunL.target.position.set(bx, by, bz); }
   $('kn').textContent = Math.round(sp * 1.944);
   sound.update(spN, st.thr, Math.abs(st.pitch) * 20);
   if (motes.visible) {
@@ -1690,7 +1716,7 @@ function board(spot) {
     camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
   });
 }
-const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H: floorH, onBoard: board, onLeap: () => startSwim(true), canLeap: () => !hands() && !footFishing(), toast,
+const walk = createWalking({ boatHere: s => st.moored === s, scene, camera, avatar, docks, keys, tj, sound, contextButton, H: floorH, onBoard: board, onLeap: () => startSwim(true), canLeap: () => !hands() && !footFishing(), toast,
   locked: () => footFishing(), onMoveWhileLocked: () => { if (['wait', 'cast'].includes(fishing.st.state)) fishing.stop(); } });
 
 modes.register('sailing', {
@@ -1707,8 +1733,50 @@ modes.register('swimming', {
 modes.register('walking', {
   enter(from, o) { crew.visible = false; walk.enter(from, o); },
   exit() { walk.exit(); },
-  update(dt, t) { const sp = step(dt, t); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; camOverride(); return sp; },
+  update(dt, t) { const sp = step(dt, t); roam(); walk.update(dt, t); me.x = walk.pos.x; me.z = walk.pos.z; camOverride(); return sp; },
 });
+// ---- [roads] the cars ----
+const roadSpot = { id: 'road', name: 'the lake road', land: [0, 0], hd: 0, dir: [1, 0], area: { x: 0, z: 0, r: 60 }, acts: [] };   // wherever you leave the car
+// on foot the shore is one place now: step out of a camp's edge and you're on the lake road, step in and you're at the camp
+function roam() {
+  const p = walk.pos, sp = walk.spot; if (!sp || footFishing()) return;
+  // the trail up to the hidden glen crosses the road: past it, you're on the trail
+  const n = roadNear(p.x, p.z), onTrail = n.d > 6.2 && trailAt(p.x, p.z).d < 4 || n.d < -5.6 && Math.hypot(p.x - fallsSpot.land[0], p.z - fallsSpot.land[1]) < 8;
+  if (sp === fallsSpot) { if (Math.abs(n.d) < 4.8 && n.d > -4.8 && !wild.inside && !falls.st.inCave && Math.hypot(p.x - SITE.mouth[0], p.z - SITE.mouth[1]) > 24) { Object.assign(roadSpot.area, { x: p.x, z: p.z }); walk.setSpot(roadSpot); } return; }
+  if (sp === roadSpot && onTrail && docks.groundAt(fallsSpot, p.x, p.z)) { walk.setSpot(fallsSpot); return; }
+  if (sp === roadSpot) { Object.assign(roadSpot.area, { x: p.x, z: p.z }); const q = docks.spots.find(s => s !== fallsSpot && Math.hypot(p.x - s.area.x, p.z - s.area.z) < s.area.r - 4 && docks.groundAt(s, p.x, p.z)); if (q) walk.setSpot(q); }
+  else if (avatar.outfit === 'land' && Math.hypot(p.x - sp.area.x, p.z - sp.area.z) > sp.area.r - 1.2 && H(p.x, p.z) > 1) { Object.assign(roadSpot.area, { x: p.x, z: p.z }); walk.setSpot(roadSpot); }
+}
+const coneOut = [{ x: homeCamp.fire[0], z: homeCamp.fire[2], r: 4.5 }, { x: homeCamp.tent[0], z: homeCamp.tent[2], r: 3.4 }, { x: world.camp.spot[0], z: world.camp.spot[1], r: 8 }, { x: roadFalls.clear.x, z: roadFalls.clear.z, r: 3 }];
+drive = createDriving({ scene, camera, road, bedAt, keys, tj, sound, contextButton, obstAt, keepOut: coneOut, dotTex, S, above: aboveWater, dragging: () => !!lookP, onLeave: leaveCar,
+  onLoop: c => { toast('once around the whole lake'); moment('loop', 'drove the ' + c.spec.name + ' all the way around the lake'); } });
+function enterCar(c) {
+  if (radio.holding) toast('the radio rides along'); fishing.stop(true);
+  fadeSoft(() => { avatar.setOutfit('land'); pile.visible = false; S.cruise = 0; modes.set('driving', { car: c }); apply(); moment('drive', 'first drive on the lake road'); });
+}
+function leaveCar(c) {
+  fadeSoft(() => {
+    const sx = Math.sin(c.hd), sz = Math.cos(c.hd), [w, l] = c.spec.half; let at = null, spot = null;
+    Object.assign(roadSpot.area, { x: c.x, z: c.z });
+    for (const [s, f] of [[-1, .3], [1, .3], [-1, -1], [1, -1], [0, -(l + .9) / 1], [0, l + .9]]) {   // out of the driver's side first
+      const x = c.x + sx * f + sz * s * (w + .75), z = c.z + sz * f - sx * s * (w + .75);
+      spot = docks.spots.find(q => q !== fallsSpot && docks.groundAt(q, x, z) && Math.hypot(x - q.area.x, z - q.area.z) < q.area.r - 4) || (docks.groundAt(roadSpot, x, z) ? roadSpot : null);
+      if (spot) { at = [x, z]; break; }
+    }
+    if (!at) { toast('no room to get out here'); return; }
+    S.cruise = 0; modes.set('walking', { spot, at, hd: c.hd }); apply();
+  });
+}
+modes.register('driving', {
+  enter(from, o) { crew.visible = false; avatar.root.visible = false; $('spd').querySelector('span').textContent = 'km/h'; drive.enter(from, o); },
+  exit() { lastCar = drive.car; drive.exit(); $('spd').querySelector('span').textContent = 'knots'; },
+  update(dt, t) { const sp = step(dt, t); drive.update(dt, t, { night: curP ? curP.night : 0, dusk: curP && SUN.y < .1 ? 1 : 0, rain: rainU.value }); if (drive.car) { me.x = drive.car.x; me.z = drive.car.z; $('kn').textContent = Math.round(Math.abs(drive.v) * 3.6); } camOverride(); return sp; },
+});
+drive.ready.then(() => {
+  const acts = drive.cars.map((c, i) => ({ id: 'car' + i, pri: 3.2, get x() { return c.x; }, get z() { return c.z; }, r: 3.9, label: 'drive the ' + c.spec.name, on: () => !hands() || radio.holding, run: () => enterCar(c) }));
+  roadSpot.acts = [{ id: 'fish', pri: 2, get x() { return walk.pos.x; }, get z() { return walk.pos.z; }, r: 99, label: 'fish here', on: () => nearWater.ok && nearWater.dir != null && !hands(), run: () => startFootFishing() }, ...commonActs.filter(a => a.id !== 'water' && a.id !== 'dress')]; for (const s2 of [...docks.spots, roadSpot]) s2.acts = [...s2.acts, ...acts];
+  farProps.push(...drive.cars.map(c => c.g), ...drive.props.map(p => p.g));
+}).catch(e => { console.warn(e); $('err').textContent = 'The cars could not load.'; });
 // a softer, quicker dip to black for small moves (sitting down, standing up)
 function camOverride() { const c = window.__camOverride; if (c) { camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); } }   // test hook
 function fadeSoft(fn) { const f = $('fade'); f.style.transitionDuration = '.35s'; f.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => { f.classList.remove('on'); setTimeout(() => f.style.transitionDuration = '', 400); }, 80); }, 380); }
@@ -1736,10 +1804,30 @@ modes.register('sitting', {
 });
 const radio = createRadio({
   scene, H, boat, avatar, docks, toast, snd: () => sound,
-  getMe: () => modes.name === 'walking' ? { x: walk.pos.x, y: walk.pos.y, z: walk.pos.z, hd: walk.hd } : modes.name === 'sitting' ? { x: sit.seat.x, y: sit.seat.y, z: sit.seat.z, hd: sit.seat.hd } : { x: st.x, y: st.y, z: st.z, hd: st.hd },
+  getMe: () => modes.name === 'driving' ? { x: drive.car.x, y: drive.car.y, z: drive.car.z, hd: drive.car.hd } : modes.name === 'walking' ? { x: walk.pos.x, y: walk.pos.y, z: walk.pos.z, hd: walk.hd } : modes.name === 'sitting' ? { x: sit.seat.x, y: sit.seat.y, z: sit.seat.z, hd: sit.seat.hd } : { x: st.x, y: st.y, z: st.z, hd: st.hd },
   busyHands: () => carry > 0 || !!brew.holding(), getMode: () => modes.name, getSpot: () => walk.spot,
 });
 $('radioBtn').onclick = () => radio.open();
+{ // [roads] the map scroll
+  const at = (a, off) => roadAt(a, off), e = at(ROAD.park.a, 0), f = { x: roadFalls.x, z: roadFalls.z }, M = docks.spots.find(s => s.id === 'meadow'), I = docks.spots.find(s => s.id === 'island');
+  map = createMap({ big: Math.min(innerWidth, innerHeight) < 600 ? 1.2 : 1, Hraw, roadAt, hash, S, trees: treeSpots,
+    places: [{ x: 15, z: -10, lx: 0, ly: 0, text: 'the lake', big: 1, clear: 0 },
+      { x: homeCamp.tent[0], z: homeCamp.tent[2], icon: 'tent', text: 'my private camp', side: 'left', lx: 40, ly: -6, clear: 40 },
+      { x: e.x, z: e.z, icon: 'entry', text: 'road entry', lx: 6, ly: 44, clear: 40 },
+      { x: f.x, z: f.z, icon: 'falls', text: 'waterfall', lx: -6, ly: 42, clear: 40 },
+      { x: SITE.mouth[0], z: SITE.mouth[1], icon: () => store.get('foundCave') ? 'cave' : 'secret', text: () => store.get('foundCave') ? 'hidden falls' : '?', lx: 0, ly: 40, clear: 44 },
+      { x: world.camp.spot[0], z: world.camp.spot[1], icon: 'camp', text: 'family camp', lx: 10, ly: 42, clear: 34 },
+      ...(M ? [{ x: M.edge[0] + M.dir[0] * 8, z: M.edge[1] + M.dir[1] * 8, text: 'deer meadow', side: 'right', lx: -24, ly: -42, clear: 34 }] : []),
+      ...(I ? [{ x: I.edge[0], z: I.edge[1], icon: 'anchor', clear: 20 }] : [])],
+    live: () => { const d = modes.name === 'driving' && drive.car, s = modes.name === 'sailing', n = roadNear(me.x, me.z), near = (x, z, r) => Math.hypot(me.x - x, me.z - z) < r;
+      return { mode: modes.name, x: d ? d.x : s ? st.x : me.x, z: d ? d.z : s ? st.z : me.z, hd: d ? d.hd : s ? st.hd : walk.hd || 0, boat: st, car: (drive.cars || []).length ? lastCar || drive.cars[0] : null, deer: deers,
+        where: 'you are ' + (near(f.x, f.z, 40) ? 'at the waterfall' : wild.inside ? 'somewhere beyond the hills' : near(SITE.mouth[0], SITE.mouth[1], 30) ? 'at the hidden falls' : near(homeCamp.tent[0], homeCamp.tent[2], 24) ? 'at your private camp' : M && near(M.edge[0], M.edge[1], 30) ? 'at the deer meadow' : Math.abs(n.d) < 12 ? 'on the lake road' : s ? 'out on the lake' : 'by the lake') }; },
+    onToggle: on => document.body.classList.toggle('mapOpen', on) });
+  addEventListener('keydown', ev => { if (ev.repeat || !started) return; if (ev.code === 'KeyM' && S.map && $('panel').hidden) map.open ? map.hide() : map.show(); else if (ev.code === 'Escape') map.hide(); });
+  map.sync(); window.__map = map; window.__falls = roadFalls;
+}
+window.__roam = roam; window.__tj = a => { if (a == null) { tj.x = tj.y = 0; return; } const y = walk.camYaw - a; tj.x = Math.sin(y) * .9; tj.y = Math.cos(y) * .9; };   // test hooks
+window.__roads = { road, drive, enterCar, leaveCar, roadAt, roadNear, H, bedAt, roadSpot, S, apply };
 window.__dock = { falls, valley, wild, yaw: () => walk.yaw, swim, startSwim, avatar, fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
 // ---- the falls, the cave and the valley, every frame ----
@@ -1796,7 +1884,7 @@ function frame(now) {
   // ---- eyes under the surface? then the lake becomes the sky: water haze, no mirror, no looking-down pass ----
   const uw = camera.position.y < -.05; worldLOD(uw);
   dv.update(dt, t, { under: uw, mood: S.mood, night: curP ? curP.night : 0, tier: S.preset, fog: scene.fog });
-  garden.update(uw, camera.position.x, camera.position.z, S.trees);
+  road.update(t, camera.position, S.trees); if (!wild.inside) roadFalls.update(t, me, sound, 1 - .75 * (curP ? curP.night : 0)); garden.update(uw, camera.position.x, camera.position.z, S.trees);
   swimArms.update(uw && modes.name === 'swimming' && swim.firstPerson, dt, t, avatar.swimPhase, swim.speed);
   if (uw !== uwWas) {
     uwWas = uw; wMat.side = uw ? THREE.BackSide : THREE.FrontSide; wMat.uniforms.uUnder.value = uw ? 1 : 0; skyMesh.visible = !uw;
@@ -1842,7 +1930,7 @@ function frame(now) {
   }
   composer.render();
   for (const o of farProps) o.visible = o.userData.was;
-  if (S.autohide && started && performance.now() - lastInput > 6000 && $('panel').hidden) document.body.classList.add('idle');
+  if (S.autohide && started && performance.now() - startedAt > 60000 && performance.now() - lastInput > 6000 && $('panel').hidden && !(map && map.open)) document.body.classList.add('idle');
   fpsN++; fpsT += dt; if (fpsT > .5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
   requestAnimationFrame(frame);
 }
@@ -1873,11 +1961,41 @@ function prewarm() {
   for (const o of hidden) o.visible = false; scene.fog.density = keepFog;
 }
 const go = $('go'); $('golabel').textContent = 'warming up…';
-requestAnimationFrame(() => requestAnimationFrame(() => { prewarm(); go.disabled = false; $('golabel').textContent = 'drift'; }));
-go.onclick = () => {
+Promise.race([Promise.allSettled([drive.ready, road.ready]), new Promise(r => setTimeout(r, 12000))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => { prewarm(); go.disabled = $('goRoad').disabled = false; $('golabel').textContent = 'drift'; })));
+go.onclick = () => begin();
+// [roads] start on the road: the boat is tied up at home, and you're in the pickup, just past the car park
+let going = false;
+function toRoad() {   // from anywhere: into the car on the lake road. The boat waits at home camp
+  if (going || modes.name === 'driving') return;
+  if (st.dock) { toast('tying up first'); return; }
+  if (modes.name !== 'sailing' && modes.name !== 'walking') { toast(modes.name === 'swimming' ? 'climb out of the water first' : 'stand up first'); return; }
+  if (modes.name === 'walking' && hands() && !radio.holding) { toast('put that down first'); return; }
+  going = true; if (!drive.cars.length) toast('getting the car ready…');
+  drive.ready.then(() => {
+    fishing.stop(true); if (bino.on) $('binoBtn').click();
+    fadeSoft(() => {
+      going = false; const c = drive.car || drive.cars[0]; contextButton.withdraw('dock'); contextButton.withdraw('board');
+      if (!st.moored) { st.moored = homeSpot; st.vx = st.vz = st.thr = 0; }
+      avatar.setOutfit('land'); pile.visible = false; drive.toRoad(c, road.park - 30, -1); S.cruise = 0; modes.set('driving', { car: c }); apply();
+    });
+  }).catch(() => { going = false; toast('the cars could not load. check your connection and reload'); });
+}
+function toBoat() {   // and back: the car stays where you left it
+  if (going || modes.name !== 'driving') return; going = true;
+  fadeSoft(() => {
+    going = false; const s = st.moored || homeSpot; S.cruise = 0; modes.set('sailing'); st.moored = null; st.vx = st.vz = 0;
+    st.x = s.moor[0] - s.dir[0] * 4; st.z = s.moor[1] - s.dir[1] * 4; st.hd = s.hd + Math.PI; st.camYaw = 0; st.thr = 0; apply();
+    camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
+  });
+}
+$('roadGo').onclick = () => modes.name === 'driving' ? toBoat() : toRoad();
+$('goRoad').onclick = () => { begin(); toRoad(); };
+let startedAt = 0;   // buttons stay up for the first minute, so you can find them
+function begin() {
+  startedAt = performance.now();
   const sc = $('start'); sc.style.opacity = 0; sc.style.pointerEvents = 'none'; setTimeout(() => sc.remove(), 900); sound.start(); started = true; apply();
   setHint();
-};
+}
 for (const o of [...radio.meshes, homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
 // seen from both worlds: the sky, the lights, you and what you carry, mist, rain and drifting specks
 for (const o of [skyMesh, avatar.root, rodG, ...radio.meshes, ...mistLayers, rainLines, motes]) if (o) o.traverse(c => c.layers.enable(VALLEY));

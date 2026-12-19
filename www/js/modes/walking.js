@@ -20,13 +20,14 @@ export function createWalking(ctx) {
   const angTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   return {
+    setSpot(s) { for (const a of spot?.acts || []) contextButton.withdraw(a.id); contextButton.withdraw('board'); spot = s; },
     face(a) { faceTo = a; faceT = 1.5; },
-    get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; }, get yaw() { return camYaw; },
+    get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; }, get yaw() { return camYaw; }, get camYaw() { return camYaw; },
     enter(from, opts) {
       spot = opts.spot;
       const at = opts.at || spot.land, g = docks.groundAt(spot, at[0], at[1]);
       pos.set(at[0], g ? g.y : .6, at[1]);
-      hd = opts.hd ?? spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0);
+      hd = opts.hd ?? spot.hd; camYaw = hd; camPitch = .18; vel.set(0, 0); faceTo = null;
       avatar.root.visible = true; avatar.root.position.copy(pos); avatar.root.rotation.y = hd;
       fpPitch = -.05; setFp(fp); camera.lookAt(camL);
       document.body.classList.add('walk');
@@ -103,7 +104,7 @@ export function createWalking(ctx) {
       }
       // back to the boat when you're near where you came ashore
       const db = Math.hypot(pos.x - spot.land[0], pos.z - spot.land[1]);
-      if (db < 3.2) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');
+      if (db < 3.2 && ctx.boatHere(spot)) contextButton.offer('board', 'sail', () => onBoard(spot), 2); else contextButton.withdraw('board');
       // things to do here (sit on the log, ...): offered when you're close
       let best = null, bd = 1e9;
       for (const a of spot.acts || []) { const d = Math.hypot(pos.x - a.x, pos.z - a.z); if (d < a.r && (!a.on || a.on()) && d - (a.pri || 3) * 2 < bd) { bd = d - (a.pri || 3) * 2; best = a; } }

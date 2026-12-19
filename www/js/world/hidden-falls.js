@@ -55,7 +55,7 @@ export function spruceGeometry(lod) {
   const g = mergeGeometries(parts); g.computeVertexNormals(); return g;
 }
 
-export function createHiddenFalls({ scene, bedAt, timeU, sky, bioU, dotTex, leafM, barkM, blocked, spot }) {
+export function createHiddenFalls({ scene, bedAt, timeU, sky, bioU, dotTex, leafM, barkM, blocked, spot, onRoad = () => false }) {
   const W = SITE.toWorld, root = new THREE.Group(); scene.add(root);
   const o = new THREE.Object3D(), c = new THREE.Color(); let sd = 41; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
 
@@ -149,14 +149,14 @@ export function createHiddenFalls({ scene, bedAt, timeU, sky, bioU, dotTex, leaf
     const T = SITE.trail, way = [W(3, -14), W(4.4, -18)]; for (let i = T.length - 3; i >= 0; i--) { const a = T[i], b = T[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; way.push([a[0] - nx * 3.5, a[1] - nz * 3.5]); }
     const last = way[way.length - 1]; way.push([last[0] - SITE.dir[0] * 7, last[1] - SITE.dir[1] * 7]);
     const sc = new THREE.CatmullRomCurve3(way.map(([x, z]) => new THREE.Vector3(x, 0, z))), n = 130, L = sc.getLength(), base = p.length / 3;
-    for (let k = 0; k <= n; k++) { const t = k / n, q = sc.getPointAt(t), h = sc.getTangentAt(t), wd = .75 + .25 * noise(k * .2, 3); for (let i = 0; i < 5; i++) { const s = (i / 2 - 1), x = q.x + h.z * s * wd, z = q.z - h.x * s * wd; p.push(x, Math.max(k < 5 ? Y0 + .16 : -.2, bedAt(x, z) + .1 - .03 * Math.abs(s)), z); fl.push(s, t * L, 1); } }
+    for (let k = 0; k <= n; k++) { const t = k / n, q = sc.getPointAt(t), h = sc.getTangentAt(t), wd = .75 + .25 * noise(k * .2, 3); for (let i = 0; i < 5; i++) { const s = (i / 2 - 1), x = q.x + h.z * s * wd, z = q.z - h.x * s * wd; p.push(x, Math.max(k < 5 ? Y0 + .16 : -.2, bedAt(x, z) + .1 - .03 * Math.abs(s)) - (onRoad(x, z) ? .9 : 0), z); fl.push(s, t * L, 1); } }
     for (let k = 0; k < n; k++) for (let i = 0; i < 4; i++) { const a = base + k * 5 + i; id.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('flow', new THREE.Float32BufferAttribute(fl, 3)); g.setIndex(id); water.side = THREE.DoubleSide;
     const m = new THREE.Mesh(g, water); m.renderOrder = 1; root.add(m);
     // stones along the water
     const rg = new THREE.DodecahedronGeometry(1, 1); { const q = rg.attributes.position; for (let i = 0; i < q.count; i++) { const k = 1 + .28 * noise(q.getX(i) * 2.3 + q.getY(i), q.getZ(i) * 2.3); q.setXYZ(i, q.getX(i) * k, q.getY(i) * k * .72, q.getZ(i) * k); } rg.computeVertexNormals(); }
     const rocks = []; for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, w = PW + Math.sin(a) * (PR + .25); if (w > -2.9) continue; const s = .28 + r() * .5, [x, z] = W(Math.cos(a) * (PR + .25) * 1.12, w); rocks.push([x, Y0 + .05, z, s]); }
-    for (let k = 4; k < n; k++) for (const s of [-1, 1]) if (r() < .6) { const q = sc.getPointAt(k / n), h = sc.getTangentAt(k / n), e = .95 + r() * .35, x = q.x + h.z * s * e, z = q.z - h.x * s * e; rocks.push([x, bedAt(x, z) + .02, z, .12 + r() * r() * .42]); }
+    for (let k = 4; k < n; k++) for (const s of [-1, 1]) if (r() < .6) { const q = sc.getPointAt(k / n), h = sc.getTangentAt(k / n), e = .95 + r() * .35, x = q.x + h.z * s * e, z = q.z - h.x * s * e; if (!onRoad(x, z)) rocks.push([x, bedAt(x, z) + .02, z, .12 + r() * r() * .42]); }
     for (let i = 0; i < 26; i++) { const u = (r() < .5 ? -1 : 1) * (3.2 + r() * 20), [x, z] = W(u, curve(u) - .8 - r() * 1.2); rocks.push([x, Y0 - .1, z, .4 + r() * 1.1]); }
     const rm = new THREE.InstancedMesh(rg, new THREE.MeshStandardMaterial({ roughness: .82, flatShading: true }), rocks.length);
     rocks.forEach(([x, y, z, s], i) => { o.position.set(x, y, z); o.rotation.set(r(), r() * 6.28, r()); o.scale.setScalar(s); o.updateMatrix(); rm.setMatrixAt(i, o.matrix); const g2 = .13 + r() * .12, mo = r() < .45 ? 1 : 0; c.setRGB(g2 * (mo ? .7 : 1), g2 * (mo ? 1.05 : .97), g2 * (mo ? .5 : .88)); rm.setColorAt(i, c); });
@@ -166,7 +166,7 @@ export function createHiddenFalls({ scene, bedAt, timeU, sky, bioU, dotTex, leaf
   // ---- ferns, and the spruces that close the glen off from the lake ----
   const fernG = (() => { const ps = []; for (let i = 0; i < 7; i++) { const g = new THREE.PlaneGeometry(.2, .95, 1, 4); const q = g.attributes.position; for (let j = 0; j < q.count; j++) { const t = q.getY(j) / .95 + .5; q.setXYZ(j, q.getX(j) * (1.15 - t) * 1.2, t * .72 - t * t * .34, t * .85); } g.rotateY(i * .9 + (i % 2) * .2); ps.push(g); } const g = mergeGeometries(ps); g.computeVertexNormals(); return g; })();
   const fernM = new THREE.MeshStandardMaterial({ roughness: .8, side: THREE.DoubleSide });
-  { const L = []; for (let i = 0; i < 2600 && L.length < 330; i++) { const x = SITE.edge[0] + (r() - .15) * 85, z = SITE.edge[1] - (r() - .25) * 85, t = trailAt(x, z), [u, w] = SITE.toLocal(x, z), far = Math.hypot(x - SITE.centre[0], z - SITE.centre[1]); if (bedAt(x, z) < 1.2 || w > curve(u) - .8 && Math.abs(u) < 30) continue; if (Math.hypot(u, w - PW) < PR + .8) continue; if (t.d < 1.5 || (t.d > 9 && far > 18)) continue; if (far < 15 && far > 0 && r() < .55) continue; L.push([x, z]); }
+  { const L = []; for (let i = 0; i < 2600 && L.length < 330; i++) { const x = SITE.edge[0] + (r() - .15) * 85, z = SITE.edge[1] - (r() - .25) * 85, t = trailAt(x, z), [u, w] = SITE.toLocal(x, z), far = Math.hypot(x - SITE.centre[0], z - SITE.centre[1]); if (onRoad(x, z) || bedAt(x, z) < 1.2 || w > curve(u) - .8 && Math.abs(u) < 30) continue; if (Math.hypot(u, w - PW) < PR + .8) continue; if (t.d < 1.5 || (t.d > 9 && far > 18)) continue; if (far < 15 && far > 0 && r() < .55) continue; L.push([x, z]); }
     const m = new THREE.InstancedMesh(fernG, fernM, L.length); L.forEach(([x, z], i) => { const s = .55 + r() * .8; o.position.set(x, bedAt(x, z) - .03, z); o.rotation.set(0, r() * 6.28, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); c.setRGB(.05 + r() * .06, .13 + r() * .09, .03 + r() * .02); m.setColorAt(i, c); }); m.receiveShadow = true; m.computeBoundingSphere(); root.add(m); }
   const trunks = [];
   { const g = spruceGeometry(1), tg = new THREE.CylinderGeometry(.1, .3, 5.4, 6, 1, true).translate(0, 2.3, 0), L = [];

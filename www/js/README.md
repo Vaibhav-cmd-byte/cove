@@ -7,6 +7,8 @@
 - `world/underwater.js`: what you see through the water (stones, weed, fish), on its own layer
 - `world/diving-view.js`: what the lake looks like with your eyes under it (bent light, haze, sunbeams, silt, bubbles); every number to tune is in `CFG`
 - `world/dive-garden.js`: pondweed, eelgrass, boulders and stones that grow around the diver; `player/swim-arms.js`: your arms in first person
+- `world/hidden-falls.js`: the quiet landing's trail, the waterfall and the cave behind it (the glen itself is carved in `terrain-height.js`, `SITE`)
+- `world/train-valley.js`: the valley at the far end of the cave: forest, mountains, railway, bridge, train. Drawn on its own layer (`VALLEY`), so while you're there the lake isn't drawn at all
 - `ui/`: `context-button.js` (the one action button)
 - `data/`: `species.js` (wildlife for the binoculars and journal)
 - `modes/`, `activities/`: new modes and rituals land here, one file each, from phase 1 on

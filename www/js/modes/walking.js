@@ -21,7 +21,7 @@ export function createWalking(ctx) {
 
   return {
     face(a) { faceTo = a; faceT = 1.5; },
-    get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; },
+    get pos() { return pos; }, get spot() { return spot; }, get hd() { return hd; }, get yaw() { return camYaw; },
     enter(from, opts) {
       spot = opts.spot;
       const at = opts.at || spot.land, g = docks.groundAt(spot, at[0], at[1]);
@@ -46,9 +46,9 @@ export function createWalking(ctx) {
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
       const wx = fx * iz + rx * ix, wz = fz * iz + rz * ix, wl = Math.hypot(wx, wz) || 1;
       // the jetty is for running: push the joystick to its edge (or hold Shift) and you pick up speed over the planks
-      const push = Math.hypot(tj.x, tj.y) > .92 || keys.ShiftLeft || keys.ShiftRight, wood = surf === 'wood';
-      run += ((push && wood && mag > .08 ? 1 : 0) - run) * Math.min(1, dt * (push && wood ? 1.8 : 4));
-      const max = (keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4) * (1 - run) + 4.2 * run;
+      const push = Math.hypot(tj.x, tj.y) > .92 || keys.ShiftLeft || keys.ShiftRight, wood = surf === 'wood', track = wood || !!spot.canRun;
+      run += ((push && track && mag > .08 ? 1 : 0) - run) * Math.min(1, dt * (push && track ? 1.8 : 4));
+      const max = (keys.ShiftLeft || keys.ShiftRight ? 2.4 : 1.4) * (1 - run) + (wood ? 4.2 : 3.6) * run;
       if (wood && !told && ctx.toast) { told = true; try { localStorage.setItem('cove.runHint', 1); } catch (e) {} ctx.toast('push the joystick all the way to run on the jetty'); }
       const tvx = mag > .08 ? wx / wl * max * mag : 0, tvz = mag > .08 ? wz / wl * max * mag : 0;
       const acc = 1 - Math.exp(-dt * 6); vel.x += (tvx - vel.x) * acc; vel.y += (tvz - vel.y) * acc;
@@ -82,7 +82,7 @@ export function createWalking(ctx) {
         if (cineShot === 0) camT.set(pos.x + Math.sin(a) * 6.5, pos.y + 2.2, pos.z + Math.cos(a) * 6.5);                      // slow orbit
         else if (cineShot === 1) camT.set(pos.x + Math.sin(hd) * 2.6, pos.y + .45, pos.z + Math.cos(hd) * 2.6);              // low, in front of you
         else camT.set(pos.x + Math.sin(hd + 2.4) * 11, pos.y + 4.5, pos.z + Math.cos(hd + 2.4) * 11);                         // wide and high
-        const floor = ctx.H(camT.x, camT.z) + .4; if (camT.y < floor) camT.y = floor;
+        const floor = ctx.H(camT.x, camT.z) + .4; if (camT.y < floor) camT.y = floor; if (spot.fit) spot.fit(camT, pos);
         avatar.head.visible = true;
         camera.position.lerp(camT, 1 - Math.exp(-dt * .8)); look.set(pos.x, pos.y + (cineShot === 1 ? 1.5 : 1.1), pos.z); camL.lerp(look, 1 - Math.exp(-dt * 2)); camera.lookAt(camL);
       } else if (fp) {
@@ -97,8 +97,8 @@ export function createWalking(ctx) {
       if (speed > .3 && lookIdle > 1.2) camYaw += angTo(camYaw, hd) * Math.min(1, dt * 1.2);
       const dist = 4.3, cy = pos.y + 1.35 + Math.sin(camPitch) * dist;
       camT.set(pos.x - Math.sin(camYaw) * Math.cos(camPitch) * dist + Math.cos(camYaw) * .45, cy, pos.z - Math.cos(camYaw) * Math.cos(camPitch) * dist - Math.sin(camYaw) * .45);
-      const floor = ctx.H(camT.x, camT.z) + .5; if (camT.y < floor) camT.y = floor; if (camT.y < .6) camT.y = .6;
-      camera.position.lerp(camT, 1 - Math.exp(-dt * 5));
+      const floor = ctx.H(camT.x, camT.z) + .5; if (camT.y < floor) camT.y = floor; if (camT.y < .6) camT.y = .6; if (spot.fit) spot.fit(camT, pos);
+      camera.position.lerp(camT, 1 - Math.exp(-dt * 5)); if (spot.fit) spot.fit(camera.position, pos);
       look.set(pos.x, pos.y + 1.45, pos.z); camL.lerp(look, 1 - Math.exp(-dt * 8)); camera.lookAt(camL);
       }
       // back to the boat when you're near where you came ashore

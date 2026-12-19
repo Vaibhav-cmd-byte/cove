@@ -194,6 +194,7 @@ export class Sound {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const v = .6 + Math.min(speed / 2.4, 1) * .5, pan = Math.random() * .3 - .15, r = 1 + Math.random() * .12 - .06;
     if (surf === 'wood') { const t = this.ctx.currentTime; this.tone(110 * r, 80 * r, t, .09, .03 * v, pan, 900); this.burst('bandpass', 900 * r, 2.5, .05, .012 * v, pan); }
+    else if (surf === 'cave') { const t = this.ctx.currentTime; this.tone(190 * r, 120 * r, t, .07, .02 * v, pan, 1200); this.burst('bandpass', 1500 * r, 1.4, .07, .016 * v, pan); }
     else if (surf === 'sand') { this.burst('lowpass', 900 * r, .7, .13, .02 * v, pan); this.burst('bandpass', 3200 * r, .8, .06, .004 * v, pan, .02); }
     else { this.burst('bandpass', 2200 * r, .6, .11, .011 * v, pan); this.burst('highpass', 4500, .5, .07, .004 * v, pan, .03); }
   }
@@ -218,6 +219,25 @@ export class Sound {
   // the hull bumping softly against wood
   thump() { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; this.tone(70, 48, t, .35, .07, 0, 500); this.burst('lowpass', 400, 1, .25, .03, 0); this.tone(95, 60, t + .45, .25, .03, 0, 500); } }
 
+  // ---- the hidden glen and the valley: falling water, a cave that drips, a train going by ----
+  wild({ falls = 0, fallsPan = 0, cave = 0, land = 0, train = 0, trainPan = 0 }) {
+    if (!this.ctx || this.ctx.state !== 'running') return; const C = this.ctx, t = C.currentTime; this.land = land; this.cave = cave;
+    if (!this.wl) {
+      if (!falls && !cave && !train) return;
+      const src = () => { const s = C.createBufferSource(); s.buffer = this.white; s.loop = true; s.loopEnd = 3.5; s.start(0, Math.random() * 3); return s; }, f = (ty, hz, q) => { const x = C.createBiquadFilter(); x.type = ty; x.frequency.value = hz; x.Q.value = q; return x; }, g = () => { const x = C.createGain(); x.gain.value = 0; return x; }, p = () => C.createStereoPanner ? C.createStereoPanner() : C.createGain();
+      const w = this.wl = { fg: g(), ff: f('lowpass', 1500, .4), fp: p(), tg: g(), tp: p(), next: 0, drip: 0 };
+      src().connect(w.ff); w.ff.connect(f('highpass', 130, .5)).connect(w.fg).connect(w.fp).connect(this.nat); w.fg.connect(this.birdSend);
+      src().connect(f('lowpass', 170, .8)).connect(w.tg); const hi = C.createGain(); hi.gain.value = .12; src().connect(f('bandpass', 1500, .7)).connect(hi).connect(w.tg); w.tg.connect(w.tp).connect(this.nat);
+    }
+    const w = this.wl; if (t > (w.set || 0)) { w.set = t + .1;
+      w.fg.gain.setTargetAtTime(falls * .085, t, .25); w.ff.frequency.setTargetAtTime(cave ? 520 : 700 + falls * 2600, t, .3); if (w.fp.pan) w.fp.pan.setTargetAtTime(fallsPan * .6, t, .2);
+      w.tg.gain.setTargetAtTime(train * .13, t, .3); if (w.tp.pan) w.tp.pan.setTargetAtTime(trainPan * .8, t, .2); }
+    if (cave > .3 && t > w.drip) { const hz = 900 + Math.random() * 900; this.tone(hz, hz * 1.5, t + .02, .07, .016, Math.random() * 1.4 - .7, 4000); w.drip = t + .8 + Math.random() * 2.6; }
+    if (train > .03 && t > w.next) { for (const [d, k] of [[0, 1], [.13, .8], [.52, .75], [.65, .6]]) { this.tone(150, 85, t + .02 + d, .07, .035 * k * train, trainPan * .8, 900); this.burst('bandpass', 1900, 2, .045, .012 * k * train, trainPan * .8, d + .02); } w.next = t + 1.48; }
+  }
+  // a soft two-note horn, far off, rolling round the hills
+  horn(k = 1, pan = 0) { if (this.ctx && this.ctx.state === 'running') { const t = this.ctx.currentTime; for (const [d, l] of [[0, .9], [1.25, 1.7]]) for (const f of [277, 349, 415]) this.tone(f * .985, f, t + d, l, .016 * k, pan, 1100); } }
+
   world(rain, fire, pan = 0) { this.rain = rain; this.fire = fire; this.fpan = pan; if (!this.ctx || this.ctx.currentTime < (this.nextPan || 0)) return; this.nextPan = this.ctx.currentTime + .12; if (this.firePan && this.firePan.pan) this.firePan.pan.setTargetAtTime(pan * .8, this.ctx ? this.ctx.currentTime : 0, .2); }
 
   // called every frame: speed (m/s), thr (-0.5..1), waveMotion (0..1)
@@ -228,9 +248,9 @@ export class Sound {
     this.rpm += (target - this.rpm) * .05;
     const steer = t > (this.nextSet || 0); if (steer) this.nextSet = t + .12;   // knobs turn 8 times a second, each one gliding, instead of on every frame
     if (steer) {
-      this.windG.gain.setTargetAtTime(.03 + .02 * Math.sin(t * .13) + .012 * Math.sin(t * .37 + 1) + sf * .025, t, .6);
+      this.windG.gain.setTargetAtTime((.03 + .02 * Math.sin(t * .13) + .012 * Math.sin(t * .37 + 1) + sf * .025) * (1 - .75 * (this.cave || 0)), t, .6);
       this.windF.frequency.setTargetAtTime(300 + 150 * (.5 + .5 * Math.sin(t * .21)) + sf * 200, t, .6);
-      this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5), t, .3);
+      this.lapG.gain.setTargetAtTime(.005 + .006 * (.5 + .5 * Math.sin(t * 1.3)) * (1 - sf * .5) * (this.land > .5 ? 0 : 1), t, .3);
       this.rushG.gain.setTargetAtTime(sf * sf * .035, t, .4);
       this.rushF.frequency.setTargetAtTime(700 + sf * 500, t, .4);
       const f = 55 + this.rpm * 35 + speed * .6;
@@ -240,7 +260,7 @@ export class Sound {
     }
 
     if (t > this.nextLap) {
-      this.burst('bandpass', 280 + Math.random() * 420, 1.2, .35 + Math.random() * .45, .012 + Math.random() * .022 * (1 - sf * .6), Math.random() * 1.4 - .7);
+      if (!(this.land > .5)) this.burst('bandpass', 280 + Math.random() * 420, 1.2, .35 + Math.random() * .45, .012 + Math.random() * .022 * (1 - sf * .6), Math.random() * 1.4 - .7);
       this.nextLap = t + .7 + Math.random() * 1.8;
     }
     if (speed > 5 && t > this.nextSlap) {          // soft splash against the hull, not a thump
@@ -249,8 +269,8 @@ export class Sound {
       this.nextSlap = t + 1.2 + Math.random() * 2.2;
     }
     if (steer) this.insG.gain.setTargetAtTime(.0012 + this.night * .004, t, 1);
-    if (t > this.nextBird) { if (Math.random() > this.night && this.rain < .3) this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
-    if (t > this.nextKoel) { if (this.night < .5) this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
+    if (t > this.nextBird) { if (Math.random() > this.night && this.rain < .3 && !(this.cave > .3)) this.birdSong(); this.nextBird = t + 2.5 + Math.random() * 6; }
+    if (t > this.nextKoel) { if (this.night < .5 && !(this.land > .5)) this.koel(); this.nextKoel = t + 22 + Math.random() * 30; }
     if (steer) { this.rainG.gain.setTargetAtTime(this.rain * .05, t, .5); this.rainLo.gain.setTargetAtTime(this.rain * .05, t, .5); }
     if (steer) this.fireG.gain.setTargetAtTime(this.fire * .09, t, .3);
     if (this.rain > .15 && t > this.nextDrip) { this.burst('bandpass', 1800 + Math.random() * 3000, 3, .05, .006 + Math.random() * .01 * this.rain, Math.random() * 1.6 - .8); this.nextDrip = t + .03 + Math.random() * .25 / this.rain; }

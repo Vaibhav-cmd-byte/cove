@@ -26,6 +26,7 @@ Tap **helm view** (or press **V**) to stand at the bow behind a wooden ship's wh
 - **Family camp**: a tent, a crackling campfire with embers and smoke, and a family sitting round it on logs. The fire glows brighter as it gets dark, and you hear it when you sail close
 - **Deer** graze and wander down to drink on the far shore. Get too close and they look up, then bolt back into the forest
 - **Passing showers** roll in every few minutes and last about a minute: rain streaks, ripples on the water, heavier mist, darker clouds and the sound of rain
+- **Somewhere behind the trees, water is falling**: tie up at the quiet landing, follow the stream, and look behind the waterfall
 - **Morning mist** hangs low over the water, thickest at sunrise
 
 Each of these has an on/off switch under Settings → World.

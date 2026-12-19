@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sound } from './audio.js';
-import { hash, noise, fbm, sstep, ISLANDS, H } from './world/terrain-height.js';
+import { hash, noise, fbm, sstep, ISLANDS, H, H0, trailAt, siteClear, SITE } from './world/terrain-height.js';
 import { SPECIES } from './data/species.js';
 import { events } from './core/events.js';
 import { save } from './core/save.js';
@@ -34,6 +34,8 @@ import { TIERS, guessTier, timeFrames, createPacer } from './core/device.js';
 import { ABOVE, aboveWater, tileGrid, tileLOD, lakeSheet, bakeJoints, splitInstances, createDynRes } from './core/perf.js';
 import { createRadio } from './activities/radio.js';
 import { createUnderwater, CAUSTICS, UNDER } from './world/underwater.js';
+import { createHiddenFalls, VALLEY } from './world/hidden-falls.js';
+import { createTrainValley } from './world/train-valley.js';
 
 const $ = id => document.getElementById(id);
 
@@ -170,12 +172,13 @@ let bedAt;   // the ground exactly as it is drawn (cheaper than H, and nothing f
   };
   const n = tg.attributes.normal, col = new Float32Array(p.count * 3), c = new THREE.Color(), t = new THREE.Color();
   const bed = new THREE.Color(.47, .43, .30), deepC = new THREE.Color(.30, .33, .33), sand = new THREE.Color(.55, .47, .30), wet = new THREE.Color(.30, .27, .18),
-    g1 = new THREE.Color(.10, .18, .05), g2 = new THREE.Color(.19, .25, .08), rock = new THREE.Color(.26, .25, .22), rock2 = new THREE.Color(.42, .40, .36);
+    g1 = new THREE.Color(.10, .18, .05), g2 = new THREE.Color(.19, .25, .08), rock = new THREE.Color(.26, .25, .22), rock2 = new THREE.Color(.42, .40, .36), dirt = new THREE.Color(.20, .155, .095);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = n.getY(i), v = fbm(x * .02, z * .02, 3) * .5 + .5;
     if (y < -.2) c.copy(wet).lerp(bed, sstep(-.2, -1.6, y)).lerp(deepC, Math.max(sstep(-11, -17, y), sstep(.93, .74, ny)));
     else if (y < 1.5) c.copy(wet).lerp(sand, sstep(-.1, .9, y));
     else { c.copy(g1).lerp(g2, v); t.copy(rock).lerp(rock2, sstep(60, 120, y) * .7 + v * .3); c.lerp(t, Math.max(sstep(.86, .62, ny), sstep(85, 120, y))); }
+    if (y > .6 && Math.abs(x - 176) < 60 && Math.abs(z + 140) < 60) c.lerp(dirt, .75 * sstep(4.2, 1.2, trailAt(x, z).d));   // the trodden trail to the glen
     col.set([c.r, c.g, c.b], i * 3);
   }
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -226,7 +229,7 @@ const terrain = tileGrid(tg, tMat, 320, 8); scene.add(terrain);
 
 // ================= trees, rocks =================
 const obst = [];   // trunks and boulders you can't walk through: {x, z, r, m: mesh, i: instance}
-const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter shape on low and medium
+const forest = [], woodM = {}, leafLOD = { parts: [] };   // broadleaf crowns: a lighter shape on low and medium
 {
   const pineG = mergeGeometries([new THREE.ConeGeometry(2.6, 5, 8).translate(0, 3.6, 0), new THREE.ConeGeometry(2, 4.4, 8).translate(0, 6.2, 0), new THREE.ConeGeometry(1.3, 3.6, 8).translate(0, 8.6, 0)]);
   const blob = (r, x, y, z, det = 1) => { const g = new THREE.IcosahedronGeometry(r, det); const p = g.attributes.position;
@@ -246,17 +249,17 @@ const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter sha
  transformed.x+=sin(uTime*1.4+ip.x*.13+ip.z*.07)*sw;transformed.z+=cos(uTime*1.1+ip.z*.11)*sw*.7;
 #endif`);
   };
-  const barkM = new THREE.MeshStandardMaterial({ color: 0x3b2d22, roughness: .95 });
+  const barkM = new THREE.MeshStandardMaterial({ color: 0x3b2d22, roughness: .95 }); woodM.leaf = leafM; woodM.bark = barkM;
   const N = 2400;
   const P = new THREE.InstancedMesh(pineG, leafM, N), PT = new THREE.InstancedMesh(trunkG, barkM, N);
   const B = new THREE.InstancedMesh(leafG, leafM, N), BT = new THREE.InstancedMesh(trunkG, barkM, N);
   let np = 0, nb = 0; const o = new THREE.Object3D(), c = new THREE.Color();
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const tryAt = (x, z) => {
-    const h = H(x, z); if (h < 1.7 || h > 100) return;
-    const gx = H(x + 1, z) - H(x - 1, z), gz = H(x, z + 1) - H(x, z - 1); if (Math.hypot(gx, gz) * .5 > .65) return;
+    const h = H0(x, z); if (h < 1.7 || h > 100) return;   // decided on the untouched hills, so trees elsewhere stay exactly where they always were
+    const gx = H0(x + 1, z) - H0(x - 1, z), gz = H0(x, z + 1) - H0(x, z - 1); if (Math.hypot(gx, gz) * .5 > .65) return;
     if (fbm(x * .012, z * .012, 2) < -.25) return;
-    const s = .7 + rnd() * .7; o.position.set(x, h - .4, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s, s * (.85 + rnd() * .5), s); o.updateMatrix();
+    const s = (.7 + rnd() * .7) * (siteClear(x, z) ? .0001 : 1); o.position.set(x, H(x, z) - .4, z); o.rotation.set(0, rnd() * 6.28, 0); o.scale.set(s, s * (.85 + rnd() * .5), s); o.updateMatrix();
     if (rnd() < .5 && np < N) { obst.push({ x, z, r: .3 * s + .15, m: PT, i: np }); P.setMatrixAt(np, o.matrix); PT.setMatrixAt(np, o.matrix); c.setRGB(.05 + rnd() * .05, .12 + rnd() * .07, .06 + rnd() * .03); P.setColorAt(np++, c); }
     else if (nb < N) { obst.push({ x, z, r: .3 * s + .15, m: BT, i: nb }); B.setMatrixAt(nb, o.matrix); BT.setMatrixAt(nb, o.matrix); c.setRGB(.09 + rnd() * .08, .17 + rnd() * .1, .04 + rnd() * .03); B.setColorAt(nb++, c); }
   };
@@ -271,8 +274,8 @@ const forest = [], leafLOD = { parts: [] };   // broadleaf crowns: a lighter sha
   const R = new THREE.InstancedMesh(rockG, new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), 400);
   let nr = 0;
   for (let i = 0; i < 20000 && nr < 400; i++) {
-    const x = (rnd() - .5) * 700, z = (rnd() - .5) * 700, h = H(x, z); if (h < -1.2 || h > 4) continue;
-    const s = .5 + rnd() * rnd() * 3.2; o.position.set(x, h - s * .3, z); o.rotation.set(rnd() * .5, rnd() * 6.28, rnd() * .5); o.scale.set(s, s, s); o.updateMatrix();
+    const x = (rnd() - .5) * 700, z = (rnd() - .5) * 700, h = H0(x, z); if (h < -1.2 || h > 4) continue;
+    const s = (.5 + rnd() * rnd() * 3.2) * (siteClear(x, z) ? .0001 : 1); o.position.set(x, h - s * .3, z); o.rotation.set(rnd() * .5, rnd() * 6.28, rnd() * .5); o.scale.set(s, s, s); o.updateMatrix();
     if (s > .9) obst.push({ x, z, r: s * .8, m: R, i: nr }); R.setMatrixAt(nr, o.matrix); const g = .2 + rnd() * .12; c.setRGB(g, g * .97, g * .9); R.setColorAt(nr++, c);
   }
   R.castShadow = R.receiveShadow = true; R.userData.full = nr; R.count = nr; scene.add(R); forest.push(R);
@@ -402,6 +405,13 @@ function blockedAt(x, z) {
 docks.setObstacles(blockedAt);
 for (const s of docks.spots) s.isFree = (x, z) => !blockedAt(x, z);
 const avatar = createAvatar(); avatar.root.visible = false; scene.add(avatar.root);
+// ---- the quiet landing: a trail, a waterfall you can't see from the lake, the cave behind it, and the train valley beyond ----
+const fallsSpot = docks.spots.find(s => s.id === 'falls');
+const falls = createHiddenFalls({ scene, bedAt, timeU, sky: { HOR, ZEN, SUNC }, bioU, dotTex, leafM: woodM.leaf, barkM: woodM.bark, blocked: blockedAt, spot: fallsSpot });
+const valley = createTrainValley({ scene, tMat, leafM: woodM.leaf, barkM: woodM.bark, timeU, sky: { HOR, ZEN, SUNC }, sunDir: SUN, dotTex, winU });
+const wild = { inside: false, out: false, deep: 0, mist: 0, base: 0 };   // inside: the valley is the world being drawn; out: and you're under its sky
+Object.assign(fallsSpot, { canRun: true, fit: falls.fit, ground: (x, z) => falls.ground(x, z) || valley.ground(x, z) });
+const floorH = (x, z) => wild.inside ? valley.height(x, z) : H(x, z);   // what the follow camera must stay above
 const homeSpot = docks.spots[0], homeCamp = createHomeCamp({ scene, H, spot: homeSpot });
 homeSpot.blocks = homeCamp.blocks;
 const campfire = createCampfire({ parent: scene, at: homeCamp.fire, dotTex });
@@ -414,7 +424,8 @@ function invitations(dt) {
   if (performance.now() - inv.last < 240000) return;
   const m = S.mood, at = modes.name, home = walk.spot === homeSpot && at !== 'sailing';
   const say = (id, msg) => { if (inv.done[id]) return false; inv.done[id] = 1; inv.last = performance.now(); toast(msg, 6500); return true; };
-  if (m === 'golden' && at === 'sailing' && Math.hypot(st.x - homeSpot.moor[0], st.z - homeSpot.moor[1]) > 60) say('gold', 'the light is turning gold. home camp faces the sunset');
+  if (at === 'sailing' && !store.get('foundCave') && Math.hypot(st.x - fallsSpot.moor[0], st.z - fallsSpot.moor[1]) < 85) say('falls', 'listen. somewhere behind those trees, water is falling');
+  else if (m === 'golden' && at === 'sailing' && Math.hypot(st.x - homeSpot.moor[0], st.z - homeSpot.moor[1]) > 60) say('gold', 'the light is turning gold. home camp faces the sunset');
   else if (m === 'sunrise' && !fishing.active) say('dawnfish', 'first light. the fish bite well now');
   else if (m === 'night' && home && !campfire.st.lit) say('nightfire', 'it\'s dark. a small fire would be nice');
   else if (m === 'dusk' && at === 'sailing') say('duskdeer', 'dusk. the deer come down to drink at the meadow');
@@ -560,6 +571,7 @@ homeSpot.acts = [
     label: 'pick up stick', on: () => s.mesh.visible && carry < 3 && !brew.holding() && !radio.holding && !cooking.holding && !footFishing(),
     run: () => { firewood.take(s); carry++; avatar.setCarry(carry); sound.pick && sound.pick(); if (carry === 3) toast('arms full. take them to the fire ring'); } })),
 ];
+fallsSpot.acts = [{ id: 'log', label: 'sit and watch', pri: 3, x: valley.seat.x, z: valley.seat.z, r: 2, on: () => !hands(), run: () => fadeSoft(() => modes.set('sitting', { seat: valley.seat })) }];
 const me = { x: 0, z: 0 };   // where "you" are: the boat, or you on foot
 // things you can do at any shore you've tied up at
 const commonActs = [
@@ -803,20 +815,20 @@ function worldStep(dt, t) {
   else if (shower.target && now > shower.end) { shower.target = 0; shower.next = now + 240 + Math.random() * 300; }
   shower.amt += Math.max(-dt / 8, Math.min(dt / 8, shower.target - shower.amt));
   const ra = shower.amt; rainU.value = ra;
-  const mt = S.mist && curP ? curP.mist : 0; mistU.value += (mt - mistU.value) * Math.min(1, dt * .3);
+  const mt = wild.inside ? (wild.out ? Math.max(.5, curP ? curP.mist : 0) : 0) : S.mist && curP ? curP.mist : 0; mistU.value += (mt - mistU.value) * Math.min(1, dt * (wild.inside ? .9 : .3));   // the valley keeps its own mist
   const mistN = S.preset === 'lite' ? 1 : S.preset === 'low' ? 2 : S.preset === 'medium' ? 3 : 4;
-  for (const [mi, m] of mistLayers.entries()) { m.visible = mistU.value > .01 && mi < mistN; m.position.x = camera.position.x; m.position.z = camera.position.z; }
+  for (const [mi, m] of mistLayers.entries()) { m.visible = mistU.value > .01 && mi < mistN && !wild.deep; m.position.y = [.6, 1.8, 3.4, 5.6][mi] + (wild.inside ? valley.YF : 0); m.position.x = camera.position.x; m.position.z = camera.position.z; }
   if (curP) {
-    sunL.intensity = curP.li * (1 - .55 * ra); hemi.intensity = curP.hemi * (1 - .2 * ra);
-    const dens = curP.fog + mistU.value * .0022 + ra * .0024; scene.fog.density = dens; wMat.uniforms.uFogD.value = dens;
+    sunL.intensity = curP.li * (1 - .55 * ra) * (1 - .97 * wild.deep); hemi.intensity = curP.hemi * (1 - .2 * ra) * (1 - .8 * wild.deep);
+    const dens = curP.fog + mistU.value * .0022 + ra * .0024 + (wild.inside ? .0012 : 0); scene.fog.density = dens; wMat.uniforms.uFogD.value = dens;
     motes.material.opacity = curP.glow * (1 - ra) * (1 - curP.night * .85);
-    const ffk = Math.max(curP.night, curP.lan > 1 ? .6 : 0) * (1 - ra); fireflies.visible = ffk > .02 && !light();
+    const ffk = Math.max(curP.night, curP.lan > 1 ? .6 : 0) * (1 - ra); fireflies.visible = ffk > .02 && !light() && !wild.inside;
     if (fireflies.visible) for (let i = 0; i < FF; i++) { const b = ffBase[i], j = i * 3, ph = b[3];
       ffPos[j] = b[0] + Math.sin(t * .4 + ph) * 1.5; ffPos[j + 1] = b[1] + Math.sin(t * .7 + ph * 2) * .4; ffPos[j + 2] = b[2] + Math.cos(t * .33 + ph) * 1.5;
       const bl = Math.max(0, Math.sin(t * (1.2 + (ph % 1)) + ph)) ** 6 * ffk; ffCol[j] = .75 * bl; ffCol[j + 1] = 1 * bl; ffCol[j + 2] = .35 * bl; }
     if (fireflies.visible) { ffGeo.attributes.position.needsUpdate = true; ffGeo.attributes.color.needsUpdate = true; }
   }
-  rainLines.visible = ra > .01;
+  rainLines.visible = ra > .01 && !(wild.deep > 0);
   if (rainLines.visible) {
     rainLines.material.opacity = .5 * ra; const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
     for (let i = 0; i < RN; i++) {
@@ -914,7 +926,8 @@ function worldStep(dt, t) {
   lantern.pivot.rotation.z += ((-st.roll * 1.6 + Math.sin(t * 1.3) * .05) - lantern.pivot.rotation.z) * Math.min(1, dt * 3);
   lantern.pivot.rotation.x += ((-st.pitch * 1.6 + lurchL * .6 + Math.sin(t * 1.1 + 1) * .04) - lantern.pivot.rotation.x) * Math.min(1, dt * 3);
   if (S.deer && !hintDeer && started) { const d = deers[1], bd = Math.hypot(st.x - d.x, st.z - d.z); if (bd < 140) { hintDeer = true; const n = $('toast'); n.textContent = 'deer at the water\'s edge ahead. drift in slowly'; n.classList.add('show'); setTimeout(() => n.classList.remove('show'), 5000); } }
-  sound.world(ra, fireVol, Math.max(-1, Math.min(1, _lp.dot(_cr))));
+  if (wild.inside) fireVol = 0;
+  sound.world(ra * (1 - .8 * wild.deep), fireVol, Math.max(-1, Math.min(1, _lp.dot(_cr))));
 }
 window.__world = { camp: () => camp.position.toArray(), deer: () => deers.map(d => [d.x, d.g.position.y, d.z, d.state]), rain: v => { shower.target = v; shower.amt = v; shower.end = performance.now() / 1000 + 60; } };
 
@@ -1549,8 +1562,8 @@ function step(dt, t) {
   } else camera.position.lerp(camT, 1 - Math.exp(-2.4 * dt));
   camLook.lerp(look3, 1 - Math.exp(-(idle > 20 && S.cine ? .8 : 4) * dt)); camera.lookAt(camLook);
   }
-  // shadow box follows the boat
-  sunL.position.set(st.x + SUN.x * 200, SUN.y * 200, st.z + SUN.z * 200); sunL.target.position.set(st.x, 0, st.z);
+  // shadow box follows the boat, or you on the trail to the falls
+  { const on = (modes.name === 'walking' || modes.name === 'sitting') && walk.spot === fallsSpot, bx = on ? Math.round(me.x / 4) * 4 : st.x, bz = on ? Math.round(me.z / 4) * 4 : st.z, by = on ? 8 : 0; sunL.position.set(bx + SUN.x * 200, by + SUN.y * 200, bz + SUN.z * 200); sunL.target.position.set(bx, by, bz); }
   $('kn').textContent = Math.round(sp * 1.944);
   sound.update(spN, st.thr, Math.abs(st.pitch) * 20);
   if (motes.visible) {
@@ -1677,7 +1690,7 @@ function board(spot) {
     camera.position.set(st.x + Math.sin(st.hd) * -23, st.y + 8.5, st.z + Math.cos(st.hd) * -23); camLook.set(st.x, st.y + 2.6, st.z);
   });
 }
-const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H, onBoard: board, onLeap: () => startSwim(true), canLeap: () => !hands() && !footFishing(), toast,
+const walk = createWalking({ scene, camera, avatar, docks, keys, tj, sound, contextButton, H: floorH, onBoard: board, onLeap: () => startSwim(true), canLeap: () => !hands() && !footFishing(), toast,
   locked: () => footFishing(), onMoveWhileLocked: () => { if (['wait', 'cast'].includes(fishing.st.state)) fishing.stop(); } });
 
 modes.register('sailing', {
@@ -1699,9 +1712,10 @@ modes.register('walking', {
 // a softer, quicker dip to black for small moves (sitting down, standing up)
 function camOverride() { const c = window.__camOverride; if (c) { camera.position.set(c[0], c[1], c[2]); camera.lookAt(c[3], c[4], c[5]); } }   // test hook
 function fadeSoft(fn) { const f = $('fade'); f.style.transitionDuration = '.35s'; f.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => { f.classList.remove('on'); setTimeout(() => f.style.transitionDuration = '', 400); }, 80); }, 380); }
+const standUp = () => sit.seat === valley.seat ? modes.set('walking', { spot: fallsSpot, at: valley.standAt, hd: valley.seat.hd }) : modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd });
 const sit = createSitting({
-  camera, avatar, contextButton, H, isFp: () => walk.fp,
-  onStand: () => fadeSoft(() => modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd })),
+  camera, avatar, contextButton, H: floorH, isFp: () => walk.fp,
+  onStand: () => fadeSoft(standUp),
   onPassTime: () => {
     const c = CYCLE[S.mood]; if (!c || moodTr) return;
     S.mood = c[0]; moodDur = 22; apply();
@@ -1710,24 +1724,42 @@ const sit = createSitting({
   },
 });
 $('passT').onclick = () => sit.passTime();
-$('standB').onclick = () => { if (modes.name === 'sitting') fadeSoft(() => modes.set('walking', { spot: homeSpot, at: homeCamp.standAt, hd: homeCamp.seat.hd })); };
+$('standB').onclick = () => { if (modes.name === 'sitting') fadeSoft(standUp); };
 modes.register('sitting', {
   enter(from, o) { crew.visible = false; sit.enter(from, o); },
   exit(to) { contextButton.withdraw('sip'); contextButton.withdraw('eat'); sit.exit(to); if (to !== 'walking') { avatar.root.visible = false; document.body.classList.remove('walk'); } },
   update(dt, t) {
     if (brew.st.mug === 'hand' && brew.st.sips > 0) contextButton.offer('sip', 'sip', () => brew.sip(), 3); else contextButton.withdraw('sip');
     if (cooking.st.plate && cooking.st.bites > 0) contextButton.offer('eat', 'eat', () => cooking.eat(), 3.5); else contextButton.withdraw('eat');
-    if (S.mood === 'sunrise') moment('dawnlog', 'watched the sun come up from the log');
-    const sp = step(dt, t); sit.update(dt, t); camOverride(); me.x = homeCamp.seat.x; me.z = homeCamp.seat.z; return sp; },
+    if (S.mood === 'sunrise' && sit.seat === homeCamp.seat) moment('dawnlog', 'watched the sun come up from the log');
+    const sp = step(dt, t); sit.update(dt, t); camOverride(); me.x = sit.seat.x; me.z = sit.seat.z; return sp; },
 });
 const radio = createRadio({
   scene, H, boat, avatar, docks, toast, snd: () => sound,
-  getMe: () => modes.name === 'walking' ? { x: walk.pos.x, y: walk.pos.y, z: walk.pos.z, hd: walk.hd } : modes.name === 'sitting' ? { x: homeCamp.seat.x, y: homeCamp.seat.y, z: homeCamp.seat.z, hd: homeCamp.seat.hd } : { x: st.x, y: st.y, z: st.z, hd: st.hd },
+  getMe: () => modes.name === 'walking' ? { x: walk.pos.x, y: walk.pos.y, z: walk.pos.z, hd: walk.hd } : modes.name === 'sitting' ? { x: sit.seat.x, y: sit.seat.y, z: sit.seat.z, hd: sit.seat.hd } : { x: st.x, y: st.y, z: st.z, hd: st.hd },
   busyHands: () => carry > 0 || !!brew.holding(), getMode: () => modes.name, getSpot: () => walk.spot,
 });
 $('radioBtn').onclick = () => radio.open();
-window.__dock = { swim, startSwim, avatar, fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
+window.__dock = { falls, valley, wild, yaw: () => walk.yaw, swim, startSwim, avatar, fishing, cooking, tentFront, mood: () => S.mood, radio, sit, homeCamp, campfire, brew, nearWater, setMood: m => { S.mood = m; apply(); }, docks, startDock, board: () => walk.spot && board(walk.spot), walk, modes, st };
 contextButton.init();
+// ---- the falls, the cave and the valley, every frame ----
+const avMats = new Set(), _wl = new THREE.Vector3(), _wr = new THREE.Vector3(); let hornFor = -1;
+const panTo = (x, z) => { _wl.set(x - camera.position.x, 0, z - camera.position.z).normalize(); _wr.setFromMatrixColumn(camera.matrixWorld, 0); return _wl.dot(_wr); };
+function wildStep(dt, t) {
+  const here = (modes.name === 'walking' || modes.name === 'sitting') && walk.spot === fallsSpot, was = wild.inside, night = curP ? curP.night : 0, li = curP ? curP.li / 2.3 : 1;
+  wild.inside = here && falls.locate(camera.position); wild.deep = here ? falls.st.deep : 0; wild.out = wild.inside && !falls.st.inCave;
+  if (was !== wild.inside) { if (!wild.inside) { camera.layers.set(0); camera.layers.enable(ABOVE); if (!S.refr) camera.layers.enable(UNDER); } else avatar.root.traverse(c => c.layers.enable(VALLEY)); mistU.value = 0; }
+  if (here || avMats.dim) { if (!avMats.size) avatar.root.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) avMats.add(o.material); }); for (const m of avMats) m.envMapIntensity = 1 - .9 * wild.deep; avMats.dim = wild.deep > 0; }   // daylight stays outside
+  motes.position.y = here ? Math.max(0, (modes.name === 'walking' ? walk.pos.y : valley.seat.y) - 1) : 0; if (!light()) motes.visible = !wild.deep;
+  falls.update(dt, t, camera.position, li * (1 - rainU.value * .6), S.trees); if (wild.inside) falls.spray.visible = false;
+  valley.update(dt, t, camera.position, { inside: wild.inside, out: wild.out, night, dusk: S.mood === 'dusk' ? 1 : 0, li: li * (1 - rainU.value * .6), trees: S.trees });
+  const tr = valley.st, near = wild.inside && tr.on ? Math.max(0, 1 - tr.dist / 150) ** 2 : 0, fk = here && wild.inside ? 0 : falls.st.near * (falls.st.inCave ? .55 : 1);
+  sound.wild({ falls: fk, fallsPan: fk ? panTo(SITE.mouth[0], SITE.mouth[1]) : 0, cave: wild.deep, land: here && (wild.inside || wild.deep > 0) ? 1 : 0, train: near * (falls.st.inCave ? .4 : 1), trainPan: near ? panTo(tr.x, tr.z) : 0 });
+  if (wild.inside && tr.on && hornFor !== tr.gone) { hornFor = tr.gone; sound.horn(falls.st.inCave ? .6 : 1, panTo(valley.portal[0], valley.portal[1]) * .6); }
+  if (!here || !started) return;
+  if (wild.deep > .5 && !store.get('foundCave')) { store.set('foundCave', 1); moment('cave', 'found the cave behind the falls'); toast('a cave behind the water. there\'s a breeze coming from the far end', 6000); }
+  if (wild.out && tr.on && tr.dist < 70) moment('train', 'a train in the misty valley');
+}
 let dtS = 1 / 60;
 let frameN = 0; const _boat = { x: 0, z: 0, speed: 0 }; window.__uw = () => under.stats(); window.__scene = scene; window.__tier = t => setTier(t); window.__info = () => new Promise(res => { renderer.info.autoReset = false; renderer.info.reset(); requestAnimationFrame(() => { const r = renderer.info.render; const o = { calls: r.calls, tris: r.triangles, progs: renderer.info.programs.length }; renderer.info.autoReset = true; res(o); }); });
 const hasLight = o => { let f = false; o.traverse(c => { f = f || c.isLight; }); return f; };
@@ -1736,7 +1768,7 @@ const farProps = [camp, homeCamp.group, campfire.group].flatMap(g => g.children)
 const pacer = createPacer(), eyeFar = { air: 6000, water: 115 };   // past 115 m the water has swallowed everything
 let lodT = 0;
 function worldLOD(uw) {
-  const L = LOD[S.lod], e = camera.position;
+  const L = LOD[S.lod], e = camera.position; if (wild.inside) return;
   tileLOD(terrain, e, L.near, L.far);
   for (const m of leafLOD.parts) { const b = m.boundingSphere; m.userData.near = L.leaf > 0 && Math.hypot(b.center.x - e.x, b.center.z - e.z) - b.radius < L.leaf; m.geometry = m.userData.near ? leafLOD.full : leafLOD.lite; }
   water.position.set(Math.round(e.x / 2) * 2, 0, Math.round(e.z / 2) * 2);
@@ -1748,8 +1780,9 @@ function frame(now) {
   const raw = Math.min(clock.getDelta(), .1); dtS += (Math.min(raw, .05) - dtS) * .12; const dt = dtS, t = clock.elapsedTime; timeU.value = t;
   autoQuality(raw); if (S.dyn && started && !probe && S.cap !== 30 && (aqLocked || !S.autoq)) dyn.sample(raw);
   const sp = modes.update(dt, t);
+  wildStep(dt, t);
   worldStep(dt, t);
-  _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); under.update(dt, t, me, _boat, S.trees, SUN, camera.position.y < -.05 ? 70 : S.lod > 1 ? 130 : 95);
+  _boat.x = st.x; _boat.z = st.z; _boat.speed = Math.hypot(st.vx, st.vz); if (!wild.inside) under.update(dt, t, me, _boat, S.trees, SUN, camera.position.y < -.05 ? 70 : S.lod > 1 ? 130 : 95);
   acc += dt; let n = 0;
   while (acc > 1 / 60 && n < 3) {
     acc -= 1 / 60; n++;
@@ -1773,6 +1806,7 @@ function frame(now) {
   if (uw) { camera.layers.disable(ABOVE); camera.layers.enable(UNDER); }   // only what lives below the surface
   wMat.uniforms.uUWCol.value.copy(dv.color);
   if (gradePass) { const gu = gradePass.uniforms; gu.uUW.value += ((uw ? 1 : 0) - gu.uUW.value) * Math.min(1, dt * 6); gu.uUWCol.value.copy(dv.color); gu.uUWDeep.value = Math.min(1, Math.max(0, -camera.position.y / 14)); gu.uBreath.value = swim.under ? swim.breath : 1; }
+  if (wild.inside) camera.layers.set(VALLEY);   // the far side of the cave: only the valley is drawn, the lake rests
   renderer.shadowMap.needsUpdate = shadowNow && !!S.refl && !uw;
   water.visible = false; spray.visible = false; const fpV = brew.fpMug.visible; brew.fpMug.visible = false;   // the cup in your hand stays out of reflections
   // little camp things are too small to see mirrored from far away
@@ -1782,7 +1816,7 @@ function frame(now) {
     const u = o.userData; if (u.rad === undefined) u.rad = Math.max(.3, new THREE.Box3().setFromObject(o).getSize(v3).length() / 2) || .3;
     const d = o.getWorldPosition(v3).distanceTo(camera.position); u.was = o.visible; u.seen = o.visible && u.rad * speck / d > 1.3; o.visible = u.seen && d < 80;
   }
-  if (S.refl && mirrorNow && !uw) {
+  if (S.refl && mirrorNow && !uw && !wild.inside) {
     for (const m of leafLOD.parts) m.geometry = leafLOD.lite;   // ripples hide the difference
     mirrorCam.fov = camera.fov; mirrorCam.zoom = camera.zoom; mirrorCam.aspect = camera.aspect; mirrorCam.near = camera.near; mirrorCam.far = camera.far; mirrorCam.updateProjectionMatrix();
     camera.getWorldDirection(v3); mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -1793,12 +1827,12 @@ function frame(now) {
   }
   for (const o of farProps) o.visible = o.userData.seen;
   // looking down through the water: only the lake bed, rocks and hull matter, so skip everything above it
-  if (S.refr && !uw) {
+  if (S.refr && !uw && !wild.inside) {
     const fd = scene.fog.density; scene.fog.density = 0; wMat.uniforms.uNF.value.set(camera.near, camera.far);   // no air haze under water
     camera.layers.disable(ABOVE); camera.layers.enable(UNDER); renderer.setRenderTarget(refrRT); renderer.render(scene, camera); camera.layers.enable(ABOVE); camera.layers.disable(UNDER); scene.fog.density = fd;
   }
-  if (shadowNow && !(mirrorNow && S.refl) && !uw) renderer.shadowMap.needsUpdate = true;
-  renderer.setRenderTarget(null); water.visible = true; spray.visible = true; brew.fpMug.visible = fpV;
+  if (shadowNow && (wild.inside || !(mirrorNow && S.refl)) && !uw) renderer.shadowMap.needsUpdate = true;
+  renderer.setRenderTarget(null); water.visible = !wild.inside; spray.visible = true; brew.fpMug.visible = fpV;
   if (raysPass) {
     _sp.copy(camera.position).addScaledVector(SUN, 1000).project(camera);
     const vis = _sp.z < 1 && Math.abs(_sp.x) < 1.6 && Math.abs(_sp.y) < 1.6 ? 1 : 0;
@@ -1845,6 +1879,9 @@ go.onclick = () => {
   setHint();
 };
 for (const o of [...radio.meshes, homeCamp.group, camp, campfire.group, avatar.root, ...birds.map(b => b.g), ...deers.map(d => d.g), ...mistLayers, rainLines, fireflies, motes]) if (o) aboveWater(o);
+// seen from both worlds: the sky, the lights, you and what you carry, mist, rain and drifting specks
+for (const o of [skyMesh, avatar.root, rodG, ...radio.meshes, ...mistLayers, rainLines, motes]) if (o) o.traverse(c => c.layers.enable(VALLEY));
+scene.traverse(o => { if (o.isLight) o.layers.enable(VALLEY); });
 let deferred = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('inst').hidden = false; });
 $('inst').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('inst').hidden = true; };

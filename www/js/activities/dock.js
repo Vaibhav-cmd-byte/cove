@@ -1,6 +1,7 @@
 // Dock spots: where the boat can tie up and you can step ashore.
 // home camp (a wooden jetty on the shore facing the sunset), the deer meadow beach, and the big island's cove.
 import * as THREE from 'three';
+import { SITE } from '../world/terrain-height.js';
 
 export function createDocks({ scene, H, ISLANDS, world, findShore }) {
   const spots = [];
@@ -58,8 +59,16 @@ export function createDocks({ scene, H, ISLANDS, world, findShore }) {
       land: [ex + dx * 1.8, ez + dz * 1.8], area: { x: cx, z: cz, r: Math.hypot(ex - cx, ez - cz) + 4 } });
   }
 
+  // ---- the quiet landing: a bit of beach under steep woods. Where the trail goes is for you to find (world/hidden-falls.js) ----
+  {
+    const [dx, dz] = SITE.dir, [ex, ez] = edgeAlong(SITE.edge[0] - dx * 15, SITE.edge[1] - dz * 15, dx, dz), L = deepAlong(ex, ez, dx, dz, -2.2);
+    spots.push({ id: 'falls', name: 'quiet landing', moor: [ex - dx * (L + 6.4), ez - dz * (L + 6.4)], hd: Math.atan2(dx, dz), edge: [ex, ez], dir: [dx, dz],
+      land: [ex + dx * 1.8, ez + dz * 1.8], area: { x: ex + dx * 8, z: ez + dz * 8, r: 12 } });
+  }
+
   // ground height where you can stand, or null where you can't (water, outside the area)
   function groundAt(spot, x, z) {
+    if (spot.ground) return spot.ground(x, z);   // a place with its own idea of where you can walk
     const j = spot.jetty;
     if (j) { const ddx = x - j.cx, ddz = z - j.cz, c = Math.cos(j.ang), s = Math.sin(j.ang), lz = ddx * s + ddz * c, lx = ddx * c - ddz * s;
       if (Math.abs(lx) <= j.w - .15 && Math.abs(lz) <= j.half) return { y: j.y, surf: 'wood' }; }
